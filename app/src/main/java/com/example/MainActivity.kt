@@ -1,11 +1,21 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,8 +48,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SportsCricket
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,6 +66,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,12 +86,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.util.Consumer
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.auth.findActivity
 import com.example.data.auth.signOut
 import com.example.data.model.CricketMatch
 import com.example.data.model.EntitlementFeature
@@ -91,6 +102,9 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.repository.CricketCatalogData
 import com.example.data.repository.WicketXRepository
+import com.example.notifications.LiveScorePinNotifier
+import com.example.notifications.resolvePinnedScore
+import com.example.ui.components.PinnedLiveScoreBar
 import com.example.ui.components.WicketXTopBar
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FavoriteTeamsEditorDialog
@@ -146,9 +160,10 @@ class MainActivity : ComponentActivity() {
       statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
     )
+    val initialOpenMatchId = intent?.getStringExtra(LiveScorePinNotifier.EXTRA_OPEN_MATCH_ID)
     setContent {
       WicketXTheme {
-        WicketXRootApp()
+        WicketXRootApp(initialOpenMatchId = initialOpenMatchId)
       }
     }
   }
@@ -167,11 +182,25 @@ private fun authStateFlow() = remember {
 }
 
 @Composable
-fun WicketXRootApp() {
+fun WicketXRootApp(initialOpenMatchId: String? = null) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val currentUser by authStateFlow().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+  var pendingOpenMatchId by remember { mutableStateOf(initialOpenMatchId) }
+  val activity = context.findActivity() as? ComponentActivity
+  DisposableEffect(activity) {
+    val listener =
+      Consumer<Intent> { newIntent ->
+        val openId = newIntent.getStringExtra(LiveScorePinNotifier.EXTRA_OPEN_MATCH_ID)
+        if (!openId.isNullOrBlank()) {
+          pendingOpenMatchId = openId
+        }
+      }
+    activity?.addOnNewIntentListener(listener)
+    onDispose { activity?.removeOnNewIntentListener(listener) }
+  }
 
   Surface(
     modifier = Modifier.fillMaxSize(),
@@ -184,7 +213,10 @@ fun WicketXRootApp() {
       key(user.uid) {
         WicketXMainShell(
           currentUser = user,
+          pendingOpenMatchId = pendingOpenMatchId,
+          onConsumedOpenMatch = { pendingOpenMatchId = null },
           onSignOut = {
+            LiveScorePinNotifier.cancelPinnedNotification(context)
             signOut(
               credentialManager = credentialManager,
               scope = scope,
@@ -199,8 +231,11 @@ fun WicketXRootApp() {
 @Composable
 private fun WicketXMainShell(
   currentUser: FirebaseUser,
+  pendingOpenMatchId: String?,
+  onConsumedOpenMatch: () -> Unit,
   onSignOut: () -> Unit,
 ) {
+  val context = LocalContext.current
   val colors = WicketXThemeTokens.colors
   val viewModel: WicketXViewModel =
     viewModel(
@@ -235,6 +270,28 @@ private fun WicketXMainShell(
   var activePlayerDialog by remember { mutableStateOf<PlayerProfile?>(null) }
 
   val snackbarHostState = remember { SnackbarHostState() }
+
+  val openMatchOrScorer: (String) -> Unit = { matchId ->
+    activeOverlay =
+      if (matchId.startsWith("local:")) {
+        WicketXOverlay.LocalScorer(matchId.removePrefix("local:"))
+      } else {
+        WicketXOverlay.MatchCentre(matchId)
+      }
+  }
+
+  LaunchedEffect(pendingOpenMatchId) {
+    if (!pendingOpenMatchId.isNullOrBlank()) {
+      openMatchOrScorer(pendingOpenMatchId)
+      onConsumedOpenMatch()
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    LiveScorePinNotifier.unpinEvents.collect {
+      viewModel.unpinMatch()
+    }
+  }
 
   LaunchedEffect(actionMessage) {
     val msg = actionMessage
@@ -318,6 +375,35 @@ private fun WicketXMainShell(
 
     is UiState.Success -> {
       val dashboard = state.data
+      val pinnedSummary =
+        remember(dashboard.account.pinnedMatchId, dashboard.localMatches) {
+          resolvePinnedScore(dashboard.account.pinnedMatchId, dashboard.localMatches)
+        }
+
+      val notificationPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+          if (granted && pinnedSummary != null) {
+            LiveScorePinNotifier.showOrUpdatePinnedNotification(context, pinnedSummary)
+          }
+        }
+
+      val handleTogglePin: (String) -> Unit = { matchId ->
+        val nowPinned = viewModel.togglePinMatch(matchId)
+        if (nowPinned &&
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+          !LiveScorePinNotifier.canPostNotifications(context)
+        ) {
+          notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+      }
+
+      LaunchedEffect(pinnedSummary) {
+        if (pinnedSummary != null) {
+          LiveScorePinNotifier.showOrUpdatePinnedNotification(context, pinnedSummary)
+        } else {
+          LiveScorePinNotifier.cancelPinnedNotification(context)
+        }
+      }
 
       LaunchedEffect(dashboard.subscriptions) {
         viewModel.autoDowngradeExpiredIfNeeded(dashboard.subscriptions)
@@ -373,6 +459,7 @@ private fun WicketXMainShell(
                 MatchCentreScreen(
                   match = match,
                   dashboard = dashboard,
+                  onTogglePin = handleTogglePin,
                   onBack = { activeOverlay = null },
                   onOpenUpgrade = { activeOverlay = WicketXOverlay.SubscriptionPlans },
                 )
@@ -382,7 +469,9 @@ private fun WicketXMainShell(
                 LocalMatchScorerScreen(
                   localMatches = dashboard.localMatches,
                   initialMatchId = overlay.matchId,
+                  pinnedMatchId = dashboard.account.pinnedMatchId,
                   isBusy = isActionBusy,
+                  onTogglePin = handleTogglePin,
                   onCreateMatch = { title, venue, overs, teamA, teamB ->
                     viewModel.createLocalClubMatch(
                       title = title,
@@ -534,86 +623,110 @@ private fun WicketXMainShell(
                 }
               },
             ) { innerPadding ->
-              Box(
+              Column(
                 modifier =
                   Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
                     .padding(innerPadding),
               ) {
-                when (currentTab) {
-                  WicketXTab.HOME -> {
-                    HomeScreen(
-                      dashboard = dashboard,
-                      selectedTeamFilter = selectedTeamFilter,
-                      selectedLiveCategory = selectedLiveCategory,
-                      onSelectTeamFilter = { viewModel.setTeamFilter(it) },
-                      onEditFavoriteTeams = { showTeamsEditor = true },
-                      onSelectLiveCategory = { viewModel.setLiveCategory(it) },
-                      onOpenMatchCentre = { match: CricketMatch ->
-                        activeOverlay = WicketXOverlay.MatchCentre(match.id)
-                      },
-                      onToggleReminder = { matchId -> viewModel.toggleReminder(matchId) },
-                      onScoreClubMatch = { activeOverlay = WicketXOverlay.LocalScorer(null) },
-                      onOpenAllMatches = { currentTab = WicketXTab.MATCHES },
-                      onOpenSeries = { seriesId ->
-                        selectedSeriesId = seriesId
-                        currentTab = WicketXTab.SERIES
-                      },
-                      onOpenPlayer = { player -> activePlayerDialog = player },
-                      onOpenNewsArticle = { article: NewsArticle ->
-                        activeOverlay = WicketXOverlay.NewsReader(article.id)
-                      },
-                      onOpenAllNews = { currentTab = WicketXTab.NEWS },
-                      onOpenUpgrade = { activeOverlay = WicketXOverlay.SubscriptionPlans },
-                    )
+                AnimatedVisibility(
+                  visible = pinnedSummary != null,
+                  enter = expandVertically() + fadeIn(),
+                  exit = shrinkVertically() + fadeOut(),
+                ) {
+                  if (pinnedSummary != null) {
+                    Box(
+                      modifier = Modifier.fillMaxWidth(),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      PinnedLiveScoreBar(
+                        summary = pinnedSummary,
+                        onOpenPinned = { openMatchOrScorer(pinnedSummary.matchId) },
+                        onUnpin = { viewModel.unpinMatch() },
+                        modifier = Modifier.widthIn(max = 760.dp),
+                      )
+                    }
                   }
+                }
 
-                  WicketXTab.MATCHES -> {
-                    MatchesTabScreen(
-                      dashboard = dashboard,
-                      onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
-                      onToggleReminder = { matchId -> viewModel.toggleReminder(matchId) },
-                      onOpenLocalScorer = { localId -> activeOverlay = WicketXOverlay.LocalScorer(localId) },
-                      onDeleteLocalMatch = { localId -> viewModel.deleteLocalMatch(localId) },
-                    )
-                  }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  when (currentTab) {
+                    WicketXTab.HOME -> {
+                      HomeScreen(
+                        dashboard = dashboard,
+                        selectedTeamFilter = selectedTeamFilter,
+                        selectedLiveCategory = selectedLiveCategory,
+                        onSelectTeamFilter = { viewModel.setTeamFilter(it) },
+                        onEditFavoriteTeams = { showTeamsEditor = true },
+                        onSelectLiveCategory = { viewModel.setLiveCategory(it) },
+                        onOpenMatchCentre = { match: CricketMatch ->
+                          activeOverlay = WicketXOverlay.MatchCentre(match.id)
+                        },
+                        onToggleReminder = { matchId -> viewModel.toggleReminder(matchId) },
+                        onTogglePin = handleTogglePin,
+                        onScoreClubMatch = { activeOverlay = WicketXOverlay.LocalScorer(null) },
+                        onOpenAllMatches = { currentTab = WicketXTab.MATCHES },
+                        onOpenSeries = { seriesId ->
+                          selectedSeriesId = seriesId
+                          currentTab = WicketXTab.SERIES
+                        },
+                        onOpenPlayer = { player -> activePlayerDialog = player },
+                        onOpenNewsArticle = { article: NewsArticle ->
+                          activeOverlay = WicketXOverlay.NewsReader(article.id)
+                        },
+                        onOpenAllNews = { currentTab = WicketXTab.NEWS },
+                        onOpenUpgrade = { activeOverlay = WicketXOverlay.SubscriptionPlans },
+                      )
+                    }
 
-                  WicketXTab.SERIES -> {
-                    SeriesTabScreen(initialSeriesId = selectedSeriesId)
-                  }
+                    WicketXTab.MATCHES -> {
+                      MatchesTabScreen(
+                        dashboard = dashboard,
+                        onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
+                        onToggleReminder = { matchId -> viewModel.toggleReminder(matchId) },
+                        onTogglePin = handleTogglePin,
+                        onOpenLocalScorer = { localId -> activeOverlay = WicketXOverlay.LocalScorer(localId) },
+                        onDeleteLocalMatch = { localId -> viewModel.deleteLocalMatch(localId) },
+                      )
+                    }
 
-                  WicketXTab.NEWS -> {
-                    NewsTabScreen(
-                      onOpenArticle = { article ->
-                        activeOverlay = WicketXOverlay.NewsReader(article.id)
-                      },
-                    )
-                  }
+                    WicketXTab.SERIES -> {
+                      SeriesTabScreen(initialSeriesId = selectedSeriesId)
+                    }
 
-                  WicketXTab.PROFILE -> {
-                    ProfileTabScreen(
-                      dashboard = dashboard,
-                      isBusy = isActionBusy,
-                      onOpenUpgradePlans = { activeOverlay = WicketXOverlay.SubscriptionPlans },
-                      onCancelSubscription = { viewModel.cancelAtPeriodEnd() },
-                      onUpdateCustomAlerts = { w, m, p -> viewModel.updateCustomAlerts(w, m, p) },
-                      onEditFavoriteTeams = { showTeamsEditor = true },
-                      onSimulateExpiringSoon = { viewModel.simulateExpiringSoon() },
-                      onSimulateExpiryDowngrade = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = true) },
-                      onAdminExtendDays = { days -> viewModel.extendDemoSubscription(days) },
-                      onAdminGrantPremium = {
-                        viewModel.activateDemoPlan(
-                          targetPlanId = SubscriptionPlanId.PREMIUM_YEARLY,
-                          couponCode = null,
-                          provider = "admin_manual",
-                          actionOverride = "admin_granted",
-                          notesOverride = "Demo admin manually granted WicketX Premium (365 days).",
-                        )
-                      },
-                      onAdminRevokeFree = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = false) },
-                      onSignOut = onSignOut,
-                    )
+                    WicketXTab.NEWS -> {
+                      NewsTabScreen(
+                        onOpenArticle = { article ->
+                          activeOverlay = WicketXOverlay.NewsReader(article.id)
+                        },
+                      )
+                    }
+
+                    WicketXTab.PROFILE -> {
+                      ProfileTabScreen(
+                        dashboard = dashboard,
+                        isBusy = isActionBusy,
+                        onOpenUpgradePlans = { activeOverlay = WicketXOverlay.SubscriptionPlans },
+                        onCancelSubscription = { viewModel.cancelAtPeriodEnd() },
+                        onUpdateCustomAlerts = { w, m, p -> viewModel.updateCustomAlerts(w, m, p) },
+                        onEditFavoriteTeams = { showTeamsEditor = true },
+                        onSimulateExpiringSoon = { viewModel.simulateExpiringSoon() },
+                        onSimulateExpiryDowngrade = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = true) },
+                        onAdminExtendDays = { days -> viewModel.extendDemoSubscription(days) },
+                        onAdminGrantPremium = {
+                          viewModel.activateDemoPlan(
+                            targetPlanId = SubscriptionPlanId.PREMIUM_YEARLY,
+                            couponCode = null,
+                            provider = "admin_manual",
+                            actionOverride = "admin_granted",
+                            notesOverride = "Demo admin manually granted WicketX Premium (365 days).",
+                          )
+                        },
+                        onAdminRevokeFree = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = false) },
+                        onSignOut = onSignOut,
+                      )
+                    }
                   }
                 }
               }

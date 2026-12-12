@@ -131,6 +131,7 @@ class WicketXRepository(
             "customAlertWickets" to true,
             "customAlertMilestones" to false,
             "customAlertPowerplay" to false,
+            "pinnedMatchId" to "",
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -229,6 +230,28 @@ class WicketXRepository(
             "customAlertWickets" to wickets,
             "customAlertMilestones" to milestones,
             "customAlertPowerplay" to powerplay,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updatePinnedMatch(matchId: String): Result<Unit> {
+    var docPath = "users/unknown"
+    return try {
+      val uid = requireUserId()
+      docPath = "users/$uid"
+      db.collection("users").document(uid)
+        .update(
+          mapOf(
+            "pinnedMatchId" to matchId.take(128),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
         )

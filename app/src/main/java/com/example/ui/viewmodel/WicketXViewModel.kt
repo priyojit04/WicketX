@@ -190,6 +190,32 @@ class WicketXViewModel(
     }
   }
 
+  fun togglePinMatch(matchId: String): Boolean {
+    val currentPinned = (dashboardState.value as? UiState.Success)?.data?.account?.pinnedMatchId ?: ""
+    val nextPinned = if (currentPinned == matchId) "" else matchId
+    viewModelScope.launch {
+      val res = repository.updatePinnedMatch(nextPinned)
+      _actionMessage.value =
+        if (res.isSuccess) {
+          if (nextPinned.isNotEmpty()) "Live score pinned to bar & notifications" else "Live score unpinned"
+        } else {
+          res.exceptionOrNull()?.localizedMessage ?: "Could not update pinned match"
+        }
+    }
+    return nextPinned.isNotEmpty()
+  }
+
+  fun unpinMatch() {
+    val currentPinned = (dashboardState.value as? UiState.Success)?.data?.account?.pinnedMatchId ?: ""
+    if (currentPinned.isEmpty()) return
+    viewModelScope.launch {
+      val res = repository.updatePinnedMatch("")
+      if (res.isSuccess) {
+        _actionMessage.value = "Live score unpinned"
+      }
+    }
+  }
+
   fun updateCustomAlerts(wickets: Boolean, milestones: Boolean, powerplay: Boolean) {
     viewModelScope.launch {
       val res = repository.updateCustomAlerts(wickets, milestones, powerplay)

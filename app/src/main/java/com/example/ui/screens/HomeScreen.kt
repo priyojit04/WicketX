@@ -59,6 +59,7 @@ import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.MatchCard
+import com.example.ui.components.PinScoreButton
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.TeamScoreRow
 import com.example.ui.theme.WicketXScoreTypography
@@ -75,6 +76,7 @@ fun HomeScreen(
   onSelectLiveCategory: (MatchCategory) -> Unit,
   onOpenMatchCentre: (CricketMatch) -> Unit,
   onToggleReminder: (String) -> Unit,
+  onTogglePin: (String) -> Unit,
   onScoreClubMatch: () -> Unit,
   onOpenAllMatches: () -> Unit,
   onOpenSeries: (String?) -> Unit,
@@ -216,6 +218,8 @@ fun HomeScreen(
           )
           FeaturedLiveMatchCard(
             match = featuredMatch,
+            isPinned = dashboard.account.pinnedMatchId == featuredMatch.id,
+            onTogglePin = { onTogglePin(featuredMatch.id) },
             onOpenCentre = { onOpenMatchCentre(featuredMatch) },
           )
           Row(
@@ -367,6 +371,8 @@ fun HomeScreen(
                   onOpenCentre = onOpenMatchCentre,
                   onToggleReminder = onToggleReminder,
                   onScoreClubMatch = onScoreClubMatch,
+                  isPinned = dashboard.account.pinnedMatchId == match.id,
+                  onTogglePin = onTogglePin,
                 )
               }
             }
@@ -499,6 +505,8 @@ fun HomeScreen(
 @Composable
 private fun FeaturedLiveMatchCard(
   match: CricketMatch,
+  isPinned: Boolean,
+  onTogglePin: () -> Unit,
   onOpenCentre: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
@@ -509,7 +517,7 @@ private fun FeaturedLiveMatchCard(
         .fillMaxWidth()
         .testTag("featured_match_card"),
     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-    border = BorderStroke(1.dp, colors.outlineVariant),
+    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen.copy(alpha = 0.7f) else colors.outlineVariant),
     shape = MaterialTheme.shapes.large,
   ) {
     Column(
@@ -535,16 +543,26 @@ private fun FeaturedLiveMatchCard(
             overflow = TextOverflow.Ellipsis,
           )
         }
-        Surface(
-          color = colors.surfaceContainerHigh,
-          shape = RoundedCornerShape(6.dp),
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text(
-            text = match.formatLabel,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          PinScoreButton(
+            isPinned = isPinned,
+            onClick = onTogglePin,
+            testTag = "featured_pin_button",
           )
+          Surface(
+            color = colors.surfaceContainerHigh,
+            shape = RoundedCornerShape(6.dp),
+          ) {
+            Text(
+              text = match.formatLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
         }
       }
 

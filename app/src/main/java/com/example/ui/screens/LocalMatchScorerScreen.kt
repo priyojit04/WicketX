@@ -51,6 +51,7 @@ import com.example.R
 import com.example.data.model.LocalMatchRecord
 import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
+import com.example.ui.components.PinScoreButton
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
 import java.util.Locale
@@ -60,7 +61,9 @@ import java.util.Locale
 fun LocalMatchScorerScreen(
   localMatches: List<LocalMatchRecord>,
   initialMatchId: String?,
+  pinnedMatchId: String,
   isBusy: Boolean,
+  onTogglePin: (String) -> Unit,
   onCreateMatch: (title: String, venue: String, overs: Int, teamA: String, teamB: String) -> Unit,
   onRecordBall: (LocalMatchRecord, String) -> Unit,
   onSwitchInnings: (LocalMatchRecord) -> Unit,
@@ -124,15 +127,28 @@ fun LocalMatchScorerScreen(
               )
             }
           }
-          OutlinedButton(
-            onClick = { showCreateForm = !showCreateForm },
-            border = BorderStroke(1.dp, colors.neonGreen),
-            shape = MaterialTheme.shapes.small,
-            modifier = Modifier.testTag("scorer_toggle_new_button"),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (showCreateForm) "Scoreboard" else "New Match", color = colors.neonGreen)
+            if (activeRecord != null && !showCreateForm && activeRecord.status == "live") {
+              val localPinKey = "local:${activeRecord.id}"
+              PinScoreButton(
+                isPinned = pinnedMatchId == localPinKey,
+                onClick = { onTogglePin(localPinKey) },
+                testTag = "scorer_pin_button",
+              )
+            }
+            OutlinedButton(
+              onClick = { showCreateForm = !showCreateForm },
+              border = BorderStroke(1.dp, colors.neonGreen),
+              shape = MaterialTheme.shapes.small,
+              modifier = Modifier.testTag("scorer_toggle_new_button"),
+            ) {
+              Icon(Icons.Filled.Add, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(if (showCreateForm) "Scoreboard" else "New Match", color = colors.neonGreen)
+            }
           }
         }
       }

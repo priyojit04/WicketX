@@ -46,4 +46,10 @@
     <string name="status_none">You haven\'t purchased a subscription yet.</string>
     <string name="priority_support_email">support.wicketx@gmail.com</string>
     <string name="priority_support_phone">8918633570</string>
+    <string name="pin_score">Pin score</string>
+    <string name="pinned_score">Pinned</string>
+    <string name="unpin_score">Unpin</string>
+    <string name="pinned_live_label">PINNED LIVE</string>
+    <string name="pin_channel_name">Pinned Live Score</string>
+    <string name="pin_channel_desc">Persistent live cricket score updates pinned by you</string>
 </resources>

@@ -21,6 +21,7 @@ data class UserAccount(
   val customAlertWickets: Boolean = true,
   val customAlertMilestones: Boolean = false,
   val customAlertPowerplay: Boolean = false,
+  val pinnedMatchId: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )

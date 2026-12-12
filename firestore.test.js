@@ -118,11 +118,12 @@ test("UserAccount: owner create, partial update, role escalation prevention, and
     })
   );
 
-  // Valid partial update of favoriteTeams & activePlanId
+  // Valid partial update of favoriteTeams, pinnedMatchId & activePlanId
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       favoriteTeams: ["India", "RCB", "Australia"],
       activePlanId: "pro_yearly",
+      pinnedMatchId: "ind_vs_aus_3rd_t20",
       updatedAt: new Date(Date.now() - 1000),
     })
   );

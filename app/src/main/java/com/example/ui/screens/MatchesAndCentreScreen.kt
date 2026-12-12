@@ -62,6 +62,7 @@ import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.ManhattanChartCard
 import com.example.ui.components.MatchCard
+import com.example.ui.components.PinScoreButton
 import com.example.ui.components.ProAnalyticsGateCard
 import com.example.ui.components.TeamScoreRow
 import com.example.ui.components.WagonWheelCard
@@ -75,6 +76,7 @@ fun MatchesTabScreen(
   dashboard: WicketXUserDashboard,
   onOpenMatchCentre: (CricketMatch) -> Unit,
   onToggleReminder: (String) -> Unit,
+  onTogglePin: (String) -> Unit,
   onOpenLocalScorer: (String?) -> Unit,
   onDeleteLocalMatch: (String) -> Unit,
 ) {
@@ -169,8 +171,11 @@ fun MatchesTabScreen(
             )
           }
           items(dashboard.localMatches, key = { it.id }) { localMatch ->
+            val localPinKey = "local:${localMatch.id}"
             LocalClubMatchRowCard(
               record = localMatch,
+              isPinned = dashboard.account.pinnedMatchId == localPinKey,
+              onTogglePin = { onTogglePin(localPinKey) },
               onOpen = { onOpenLocalScorer(localMatch.id) },
               onDelete = { onDeleteLocalMatch(localMatch.id) },
             )
@@ -217,6 +222,8 @@ fun MatchesTabScreen(
           onOpenCentre = onOpenMatchCentre,
           onToggleReminder = onToggleReminder,
           onScoreClubMatch = { onOpenLocalScorer(null) },
+          isPinned = dashboard.account.pinnedMatchId == match.id,
+          onTogglePin = onTogglePin,
         )
       }
     }
@@ -226,6 +233,8 @@ fun MatchesTabScreen(
 @Composable
 private fun LocalClubMatchRowCard(
   record: LocalMatchRecord,
+  isPinned: Boolean,
+  onTogglePin: () -> Unit,
   onOpen: () -> Unit,
   onDelete: () -> Unit,
 ) {
@@ -237,7 +246,7 @@ private fun LocalClubMatchRowCard(
         .fillMaxWidth()
         .testTag("local_match_card_${record.id}"),
     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-    border = BorderStroke(1.dp, colors.outlineVariant),
+    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen.copy(alpha = 0.7f) else colors.outlineVariant),
     shape = MaterialTheme.shapes.large,
   ) {
     Column(
@@ -258,6 +267,12 @@ private fun LocalClubMatchRowCard(
           overflow = TextOverflow.Ellipsis,
         )
         if (record.status == "live") {
+          PinScoreButton(
+            isPinned = isPinned,
+            onClick = onTogglePin,
+            testTag = "pin_local_match_${record.id}",
+          )
+          Spacer(modifier = Modifier.width(6.dp))
           LiveBadge("CLUB LIVE")
         } else {
           Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
@@ -307,6 +322,7 @@ private fun LocalClubMatchRowCard(
 fun MatchCentreScreen(
   match: CricketMatch,
   dashboard: WicketXUserDashboard,
+  onTogglePin: (String) -> Unit,
   onBack: () -> Unit,
   onOpenUpgrade: () -> Unit,
 ) {
@@ -366,7 +382,19 @@ fun MatchCentreScreen(
                 overflow = TextOverflow.Ellipsis,
               )
             }
-            if (match.status == MatchStatus.LIVE) LiveBadge(match.statusBadge)
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              if (match.status == MatchStatus.LIVE) {
+                PinScoreButton(
+                  isPinned = dashboard.account.pinnedMatchId == match.id,
+                  onClick = { onTogglePin(match.id) },
+                  testTag = "match_centre_pin_button",
+                )
+                LiveBadge(match.statusBadge)
+              }
+            }
           }
 
           TeamScoreRow(team = match.teamA, isPrimaryScore = true)

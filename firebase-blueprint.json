@@ -16,6 +16,7 @@
         "customAlertWickets": { "type": "boolean" },
         "customAlertMilestones": { "type": "boolean" },
         "customAlertPowerplay": { "type": "boolean" },
+        "pinnedMatchId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
       },

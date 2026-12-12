@@ -57,6 +57,7 @@ service cloud.firestore {
              data.customAlertWickets is bool &&
              data.customAlertMilestones is bool &&
              data.customAlertPowerplay is bool &&
+             (!('pinnedMatchId' in data) || (data.pinnedMatchId is string && data.pinnedMatchId.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -137,7 +138,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().role == 'user' &&
                        incoming().keys().hasAll(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) &&
                        (isOwner(userId) || isAdmin()) &&
@@ -148,7 +149,7 @@ service cloud.firestore {
                          isAdmin() ||
                          (
                            incoming().role == existing().role &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'updatedAt'])
                          )
                        );
       allow delete: if isValidId(userId) && isAdmin();

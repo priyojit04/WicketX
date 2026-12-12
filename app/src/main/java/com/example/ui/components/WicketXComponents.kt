@@ -20,13 +20,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,10 +41,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -57,6 +62,7 @@ import com.example.data.model.MatchStatus
 import com.example.data.model.SubscriptionBadge
 import com.example.data.model.TeamScore
 import com.example.data.model.TeamTintKey
+import com.example.notifications.PinnedScoreSummary
 import com.example.ui.theme.TeamAustraliaGold
 import com.example.ui.theme.TeamBanGreen
 import com.example.ui.theme.TeamCskYellow
@@ -437,12 +443,137 @@ fun TeamScoreRow(
 }
 
 @Composable
+fun PinScoreButton(
+  isPinned: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    onClick = onClick,
+    color = if (isPinned) colors.primaryContainer else colors.surfaceContainerHigh,
+    shape = RoundedCornerShape(8.dp),
+    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen else colors.outlineVariant),
+    modifier = modifier.minimumInteractiveComponentSize().testTag(testTag),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+      Icon(
+        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+        contentDescription = stringResource(id = if (isPinned) R.string.pinned_score else R.string.pin_score),
+        tint = if (isPinned) colors.neonGreen else colors.onSurfaceVariant,
+        modifier = Modifier.size(14.dp),
+      )
+      Text(
+        text = stringResource(id = if (isPinned) R.string.pinned_score else R.string.pin_score),
+        style = MaterialTheme.typography.labelSmall,
+        color = if (isPinned) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+  }
+}
+
+@Composable
+fun PinnedLiveScoreBar(
+  summary: PinnedScoreSummary,
+  onOpenPinned: () -> Unit,
+  onUnpin: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    onClick = onOpenPinned,
+    color = colors.surfaceContainer,
+    border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.65f)),
+    shape = RoundedCornerShape(14.dp),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+        .testTag("pinned_live_score_bar"),
+  ) {
+    Row(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(
+            Brush.horizontalGradient(
+              listOf(
+                colors.primaryContainer.copy(alpha = 0.45f),
+                colors.surfaceContainer,
+              )
+            )
+          )
+          .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          LiveBadge(stringResource(id = R.string.pinned_live_label))
+          Text(
+            text = summary.titleLine,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Text(
+          text = summary.scoreLine,
+          style = WicketXScoreTypography.ScoreSm,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = summary.summaryLine,
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.neonGreen,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (summary.lastBall != null) {
+        BallOutcomeChip(token = summary.lastBall)
+      }
+
+      IconButton(
+        onClick = onUnpin,
+        modifier = Modifier.size(40.dp).testTag("pinned_bar_unpin_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Close,
+          contentDescription = stringResource(id = R.string.unpin_score),
+          tint = colors.onSurfaceVariant,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 fun MatchCard(
   match: CricketMatch,
   isReminded: Boolean,
   onOpenCentre: (CricketMatch) -> Unit,
   onToggleReminder: (String) -> Unit,
   onScoreClubMatch: () -> Unit,
+  isPinned: Boolean = false,
+  onTogglePin: ((String) -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   Card(
@@ -452,7 +583,7 @@ fun MatchCard(
         .fillMaxWidth()
         .testTag("match_card_${match.id}"),
     colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-    border = BorderStroke(1.dp, colors.outlineVariant),
+    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen.copy(alpha = 0.7f) else colors.outlineVariant),
     shape = MaterialTheme.shapes.large,
   ) {
     Column(
@@ -473,8 +604,19 @@ fun MatchCard(
           overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.width(8.dp))
-        when (match.status) {
-          MatchStatus.LIVE -> LiveBadge(match.statusBadge)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (onTogglePin != null && match.status == MatchStatus.LIVE) {
+            PinScoreButton(
+              isPinned = isPinned,
+              onClick = { onTogglePin(match.id) },
+              testTag = "pin_match_button_${match.id}",
+            )
+          }
+          when (match.status) {
+            MatchStatus.LIVE -> LiveBadge(match.statusBadge)
           MatchStatus.UPCOMING -> {
             Surface(
               color = colors.surfaceContainerHigh,
@@ -499,6 +641,7 @@ fun MatchCard(
                 color = colors.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
+              }
             }
           }
         }
