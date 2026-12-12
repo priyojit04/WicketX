@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,30 +24,35 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +62,9 @@ import com.example.R
 import com.example.data.model.CricketMatch
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
+import com.example.data.model.MatchCategory
 import com.example.data.model.MatchStatus
+import com.example.data.model.TeamTintKey
 import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
@@ -64,6 +72,8 @@ import com.example.ui.components.ManhattanChartCard
 import com.example.ui.components.MatchCard
 import com.example.ui.components.PinScoreButton
 import com.example.ui.components.ProAnalyticsGateCard
+import com.example.ui.components.RunRatePill
+import com.example.ui.components.TeamCrestBadge
 import com.example.ui.components.TeamScoreRow
 import com.example.ui.components.WagonWheelCard
 import com.example.ui.components.WormAndMomentumCard
@@ -81,16 +91,36 @@ fun MatchesTabScreen(
   onDeleteLocalMatch: (String) -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
-  var filterIndex by remember { mutableIntStateOf(0) }
-  val filterTabs = listOf("All", "Live", "Upcoming", "Results", "My Club")
+  var filterIndex by rememberSaveable { mutableIntStateOf(0) }
+  var selectedCategory by remember { mutableStateOf(MatchCategory.ALL) }
+  val filterTabs = listOf("Live", "All", "Upcoming", "Results", "My Club")
+
+  val liveCatalogMatches = remember { CricketCatalogData.matches.filter { it.status == MatchStatus.LIVE } }
+  val liveClubMatches = remember(dashboard.localMatches) { dashboard.localMatches.filter { it.status == "live" } }
+  val totalLiveCount = liveCatalogMatches.size + liveClubMatches.size
 
   val filteredCatalog =
     when (filterIndex) {
-      1 -> CricketCatalogData.matches.filter { it.status == MatchStatus.LIVE }
+      0 ->
+        liveCatalogMatches.filter { m ->
+          selectedCategory == MatchCategory.ALL || m.categories.contains(selectedCategory)
+        }
+      1 -> CricketCatalogData.matches
       2 -> CricketCatalogData.matches.filter { it.status == MatchStatus.UPCOMING }
       3 -> CricketCatalogData.matches.filter { it.status == MatchStatus.COMPLETED }
-      4 -> emptyList()
-      else -> CricketCatalogData.matches
+      else -> emptyList()
+    }
+
+  val displayedLocalMatches =
+    when (filterIndex) {
+      0 ->
+        if (selectedCategory == MatchCategory.ALL || selectedCategory == MatchCategory.DOMESTIC) {
+          liveClubMatches
+        } else {
+          emptyList()
+        }
+      1, 4 -> dashboard.localMatches
+      else -> emptyList()
     }
 
   Box(
@@ -101,34 +131,73 @@ fun MatchesTabScreen(
       modifier =
         Modifier
           .widthIn(max = 760.dp)
-          .fillMaxSize(),
+          .fillMaxSize()
+          .testTag("live_cricket_matches_list"),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       item {
-        Row(
+        Card(
           modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          shape = MaterialTheme.shapes.large,
         ) {
-          Text(
-            text = "Match Schedule & Scores",
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Button(
-            onClick = { onOpenLocalScorer(null) },
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = colors.neonGreen,
-                contentColor = colors.onNeonGreen,
-              ),
-            shape = MaterialTheme.shapes.small,
-            modifier = Modifier.testTag("matches_new_club_score_button"),
+          Row(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .background(
+                  Brush.horizontalGradient(
+                    listOf(
+                      colors.primaryContainer.copy(alpha = 0.45f),
+                      colors.surfaceContainer,
+                    )
+                  )
+                )
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Icon(imageVector = Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Score", style = MaterialTheme.typography.labelLarge)
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                LiveBadge(stringResource(id = R.string.live_now_count, totalLiveCount))
+              }
+              Text(
+                text = stringResource(id = R.string.live_cricket_matches_title),
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = stringResource(id = R.string.live_matches_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Button(
+              onClick = { onOpenLocalScorer(null) },
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = colors.neonGreen,
+                  contentColor = colors.onNeonGreen,
+                ),
+              shape = MaterialTheme.shapes.small,
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .testTag("matches_new_club_score_button"),
+            ) {
+              Icon(imageVector = Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Score", style = MaterialTheme.typography.labelLarge)
+            }
           }
         }
       }
@@ -161,54 +230,126 @@ fun MatchesTabScreen(
         }
       }
 
-      if (filterIndex == 0 || filterIndex == 4) {
-        if (dashboard.localMatches.isNotEmpty()) {
-          item {
-            Text(
-              text = "My Club Scorecards (Cloud Synced)",
-              style = MaterialTheme.typography.titleLarge,
-              color = colors.neonGreen,
-            )
+      if (filterIndex == 0) {
+        item {
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(MatchCategory.entries) { category ->
+              val selected = selectedCategory == category
+              FilterChip(
+                selected = selected,
+                onClick = { selectedCategory = category },
+                label = { Text(category.label, style = MaterialTheme.typography.labelLarge) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.primaryContainer,
+                    selectedLabelColor = colors.onPrimaryContainer,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = colors.outlineVariant,
+                    selectedBorderColor = colors.neonGreen,
+                  ),
+                modifier = Modifier.testTag("live_category_chip_${category.name}"),
+              )
+            }
           }
-          items(dashboard.localMatches, key = { it.id }) { localMatch ->
-            val localPinKey = "local:${localMatch.id}"
-            LocalClubMatchRowCard(
-              record = localMatch,
-              isPinned = dashboard.account.pinnedMatchId == localPinKey,
-              onTogglePin = { onTogglePin(localPinKey) },
-              onOpen = { onOpenLocalScorer(localMatch.id) },
-              onDelete = { onDeleteLocalMatch(localMatch.id) },
-            )
-          }
-        } else if (filterIndex == 4) {
-          item {
-            Card(
-              modifier = Modifier.fillMaxWidth(),
-              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-              border = BorderStroke(1.dp, colors.outlineVariant),
+        }
+      }
+
+      if (displayedLocalMatches.isNotEmpty()) {
+        item {
+          Text(
+            text =
+              if (filterIndex == 0) {
+                "Live Club Scorecards"
+              } else {
+                "My Club Scorecards (Cloud Synced)"
+              },
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.neonGreen,
+          )
+        }
+        items(displayedLocalMatches, key = { it.id }) { localMatch ->
+          val localPinKey = "local:${localMatch.id}"
+          LocalClubMatchRowCard(
+            record = localMatch,
+            isPinned = dashboard.account.pinnedMatchId == localPinKey,
+            onTogglePin = { onTogglePin(localPinKey) },
+            onOpen = { onOpenLocalScorer(localMatch.id) },
+            onDelete = { onDeleteLocalMatch(localMatch.id) },
+          )
+        }
+      } else if (filterIndex == 4) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+              Text(
+                text = "No saved club matches yet",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "Start scoring a local club T20 or practice fixture ball-by-ball and sync it to your Google account.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+              )
+              Button(
+                onClick = { onOpenLocalScorer(null) },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+              ) {
+                Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Start Club Scorer")
+              }
+            }
+          }
+        }
+      }
+
+      if (filterIndex == 0 && filteredCatalog.isEmpty() && displayedLocalMatches.isEmpty()) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("live_matches_empty_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(20.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SportsCricket,
+                contentDescription = null,
+                tint = colors.neonGreen,
+                modifier = Modifier.size(32.dp),
+              )
+              Text(
+                text = stringResource(id = R.string.no_live_matches_category, selectedCategory.label),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              OutlinedButton(
+                onClick = { selectedCategory = MatchCategory.ALL },
+                border = BorderStroke(1.dp, colors.neonGreen),
+                modifier = Modifier.testTag("reset_live_category_button"),
               ) {
                 Text(
-                  text = "No saved club matches yet",
-                  style = MaterialTheme.typography.titleLarge,
-                  color = MaterialTheme.colorScheme.onSurface,
+                  text = stringResource(id = R.string.show_all_live),
+                  color = colors.neonGreen,
                 )
-                Text(
-                  text = "Start scoring a local club T20 or practice fixture ball-by-ball and sync it to your Google account.",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = colors.onSurfaceVariant,
-                )
-                Button(
-                  onClick = { onOpenLocalScorer(null) },
-                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
-                ) {
-                  Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text("Start Club Scorer")
-                }
               }
             }
           }
@@ -239,6 +380,9 @@ private fun LocalClubMatchRowCard(
   onDelete: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
+  val isLive = record.status == "live"
+  val crr = record.activeCrr()
+  val rrr = record.chaseRrr()
   Card(
     onClick = onOpen,
     modifier =
@@ -251,68 +395,200 @@ private fun LocalClubMatchRowCard(
   ) {
     Column(
       modifier = Modifier.padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "${record.matchTitle} · ${record.venue}",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.weight(1f),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (record.status == "live") {
-          PinScoreButton(
-            isPinned = isPinned,
-            onClick = onTogglePin,
-            testTag = "pin_local_match_${record.id}",
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = record.matchTitle,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
-          Spacer(modifier = Modifier.width(6.dp))
-          LiveBadge("CLUB LIVE")
-        } else {
-          Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+          if (record.venue.isNotBlank()) {
             Text(
-              text = "FINAL",
-              style = MaterialTheme.typography.labelSmall,
-              color = colors.onPrimaryContainer,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              text = record.venue,
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-          Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = "Delete local match",
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
+        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          if (isLive) {
+            PinScoreButton(
+              isPinned = isPinned,
+              onClick = onTogglePin,
+              testTag = "pin_local_match_${record.id}",
+            )
+            LiveBadge("CLUB LIVE")
+          } else {
+            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+              Text(
+                text = "FINAL",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+          IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(48.dp).testTag("delete_local_match_${record.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Delete,
+              contentDescription = "Delete local match",
+              tint = colors.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+          }
         }
       }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(
-          text = "${record.teamAName}: ${record.teamARuns}/${record.teamAWickets} (${record.oversDisplay(record.teamABalls)})",
-          style = WicketXScoreTypography.ScoreSm,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-          text = "${record.teamBName}: ${record.teamBRuns}/${record.teamBWickets} (${record.oversDisplay(record.teamBBalls)})",
-          style = WicketXScoreTypography.ScoreSm,
-          color = colors.onSurfaceVariant,
-        )
+
+      LocalTeamScoreLine(
+        name = record.teamAName,
+        shortCode = record.teamAName.take(3).uppercase(),
+        runs = record.teamARuns,
+        wickets = record.teamAWickets,
+        overs = record.oversDisplay(record.teamABalls),
+        yetToBat = false,
+        isActiveBatting = isLive && record.battingTeamIndex == 1L,
+        tintKey = TeamTintKey.CLUB,
+      )
+      LocalTeamScoreLine(
+        name = record.teamBName,
+        shortCode = record.teamBName.take(3).uppercase(),
+        runs = record.teamBRuns,
+        wickets = record.teamBWickets,
+        overs = record.oversDisplay(record.teamBBalls),
+        yetToBat = record.inningsNumber < 2L && record.teamBBalls == 0L && record.teamBRuns == 0L,
+        isActiveBatting = isLive && record.battingTeamIndex == 2L,
+        tintKey = TeamTintKey.RCB,
+      )
+
+      if (isLive) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          RunRatePill(
+            label = stringResource(id = R.string.crr_short),
+            value = crr,
+            accentColor = colors.neonGreen,
+          )
+          if (rrr != null) {
+            RunRatePill(
+              label = stringResource(id = R.string.rrr_short),
+              value = rrr,
+              accentColor = colors.warning,
+            )
+          }
+          Spacer(modifier = Modifier.weight(1f))
+          Surface(
+            color = colors.surfaceContainerHigh,
+            shape = RoundedCornerShape(6.dp),
+          ) {
+            Text(
+              text = "${record.totalOvers} OV CLUB",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
       }
+
       Text(
         text = record.resultText,
         style = MaterialTheme.typography.bodySmall,
         color = colors.neonGreen,
       )
+
+      if (isLive && record.recentBalls.isNotEmpty()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = stringResource(id = R.string.recent_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+          )
+          record.recentBalls.takeLast(6).forEach { ball ->
+            BallOutcomeChip(token = ball)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LocalTeamScoreLine(
+  name: String,
+  shortCode: String,
+  runs: Long,
+  wickets: Long,
+  overs: String,
+  yetToBat: Boolean,
+  isActiveBatting: Boolean,
+  tintKey: TeamTintKey,
+) {
+  val colors = WicketXThemeTokens.colors
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.weight(1f),
+    ) {
+      TeamCrestBadge(shortCode = shortCode, tintKey = tintKey)
+      Text(
+        text = name,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = if (isActiveBatting) FontWeight.Bold else FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (yetToBat) {
+      Text(
+        text = "Yet to bat",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+      )
+    } else {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = "$runs/$wickets",
+          style = if (isActiveBatting) WicketXScoreTypography.ScoreMd else WicketXScoreTypography.ScoreSm,
+          color = if (isActiveBatting) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = stringResource(id = R.string.overs_format, overs),
+          style = WicketXScoreTypography.ScoreSm,
+          color = colors.onSurfaceVariant,
+        )
+      }
     }
   }
 }

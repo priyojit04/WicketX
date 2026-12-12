@@ -393,6 +393,7 @@ fun SectionHeaderRow(
 fun TeamScoreRow(
   team: TeamScore,
   isPrimaryScore: Boolean = true,
+  isActiveBatting: Boolean = false,
 ) {
   val colors = WicketXThemeTokens.colors
   Row(
@@ -410,10 +411,22 @@ fun TeamScoreRow(
         text = team.name,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = if (isActiveBatting) FontWeight.Bold else FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
       )
+      if (isActiveBatting) {
+        Box(
+          modifier =
+            Modifier
+              .size(6.dp)
+              .clip(CircleShape)
+              .background(colors.neonGreen)
+        )
+      }
     }
+    Spacer(modifier = Modifier.width(8.dp))
     if (team.yetToBat) {
       Text(
         text = "Yet to bat",
@@ -428,16 +441,50 @@ fun TeamScoreRow(
         Text(
           text = team.formattedScore,
           style = if (isPrimaryScore) WicketXScoreTypography.ScoreMd else WicketXScoreTypography.ScoreSm,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = if (isActiveBatting) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
         )
         if (team.overs.isNotBlank()) {
           Text(
-            text = "(${team.overs})",
+            text = stringResource(id = R.string.overs_format, team.overs),
             style = WicketXScoreTypography.ScoreSm,
             color = colors.onSurfaceVariant,
           )
         }
       }
+    }
+  }
+}
+
+@Composable
+fun RunRatePill(
+  label: String,
+  value: String,
+  accentColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    color = colors.pitchBlack,
+    shape = RoundedCornerShape(8.dp),
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+    modifier = modifier,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSurfaceVariant,
+      )
+      Text(
+        text = value,
+        style = WicketXScoreTypography.ScoreSm,
+        color = accentColor,
+        fontWeight = FontWeight.Bold,
+      )
     }
   }
 }
@@ -576,14 +623,26 @@ fun MatchCard(
   onTogglePin: ((String) -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
+  val isLive = match.status == MatchStatus.LIVE
   Card(
     onClick = { onOpenCentre(match) },
     modifier =
       Modifier
         .fillMaxWidth()
         .testTag("match_card_${match.id}"),
-    colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen.copy(alpha = 0.7f) else colors.outlineVariant),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = if (isLive) colors.surfaceContainer else colors.pitchBlack,
+      ),
+    border =
+      BorderStroke(
+        1.dp,
+        when {
+          isPinned -> colors.neonGreen.copy(alpha = 0.75f)
+          isLive -> colors.outline
+          else -> colors.outlineVariant
+        },
+      ),
     shape = MaterialTheme.shapes.large,
   ) {
     Column(
@@ -595,20 +654,30 @@ fun MatchCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = match.title,
-          style = MaterialTheme.typography.labelLarge,
-          color = colors.onSurfaceVariant,
-          modifier = Modifier.weight(1f),
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = match.title,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isLive) MaterialTheme.colorScheme.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (isLive && match.venue.isNotBlank()) {
+            Text(
+              text = match.venue,
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          if (onTogglePin != null && match.status == MatchStatus.LIVE) {
+          if (onTogglePin != null && isLive) {
             PinScoreButton(
               isPinned = isPinned,
               onClick = { onTogglePin(match.id) },
@@ -617,30 +686,30 @@ fun MatchCard(
           }
           when (match.status) {
             MatchStatus.LIVE -> LiveBadge(match.statusBadge)
-          MatchStatus.UPCOMING -> {
-            Surface(
-              color = colors.surfaceContainerHigh,
-              shape = RoundedCornerShape(6.dp),
-            ) {
-              Text(
-                text = match.statusBadge,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.warning,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
+            MatchStatus.UPCOMING -> {
+              Surface(
+                color = colors.surfaceContainerHigh,
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.warning,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
             }
-          }
-          MatchStatus.COMPLETED -> {
-            Surface(
-              color = colors.primaryContainer,
-              shape = RoundedCornerShape(6.dp),
-            ) {
-              Text(
-                text = match.statusBadge,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
+            MatchStatus.COMPLETED -> {
+              Surface(
+                color = colors.primaryContainer,
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
               }
             }
           }
@@ -648,8 +717,16 @@ fun MatchCard(
       }
 
       if (match.status != MatchStatus.UPCOMING) {
-        TeamScoreRow(team = match.teamA)
-        TeamScoreRow(team = match.teamB)
+        TeamScoreRow(
+          team = match.teamA,
+          isPrimaryScore = true,
+          isActiveBatting = isLive && !match.teamA.yetToBat,
+        )
+        TeamScoreRow(
+          team = match.teamB,
+          isPrimaryScore = false,
+          isActiveBatting = false,
+        )
       } else {
         Text(
           text = match.venue,
@@ -658,11 +735,93 @@ fun MatchCard(
         )
       }
 
+      if (isLive && (match.crr.isNotBlank() || match.rrr.isNotBlank())) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (match.crr.isNotBlank()) {
+            RunRatePill(
+              label = stringResource(id = R.string.crr_short),
+              value = match.crr,
+              accentColor = colors.neonGreen,
+              modifier = Modifier.testTag("match_crr_${match.id}"),
+            )
+          }
+          if (match.rrr.isNotBlank()) {
+            RunRatePill(
+              label = stringResource(id = R.string.rrr_short),
+              value = match.rrr,
+              accentColor = colors.warning,
+              modifier = Modifier.testTag("match_rrr_${match.id}"),
+            )
+          }
+          Spacer(modifier = Modifier.weight(1f))
+          Surface(
+            color = colors.surfaceContainerHigh,
+            shape = RoundedCornerShape(6.dp),
+          ) {
+            Text(
+              text = match.formatLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
+      }
+
       Text(
         text = match.summaryLine,
         style = MaterialTheme.typography.bodySmall,
-        color = if (match.status == MatchStatus.COMPLETED) colors.neonGreen else colors.onSurfaceVariant,
+        color =
+          when (match.status) {
+            MatchStatus.LIVE, MatchStatus.COMPLETED -> colors.neonGreen
+            MatchStatus.UPCOMING -> colors.onSurfaceVariant
+          },
       )
+
+      if (isLive && match.recentBalls.isNotEmpty()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = stringResource(id = R.string.recent_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+          )
+          match.recentBalls.take(6).forEach { ball ->
+            BallOutcomeChip(token = ball)
+          }
+        }
+      }
+
+      if (isLive && match.keyPerformers.isNotBlank()) {
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = match.keyPerformers,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = stringResource(id = R.string.match_centre_cta),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.neonGreen,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
 
       if (match.potm.isNotBlank()) {
         Text(

@@ -104,4 +104,30 @@ data class LocalMatchRecord(
     val rem = balls % 6
     return "$whole.$rem"
   }
+
+  fun crrDisplay(runs: Long, balls: Long): String {
+    if (balls <= 0L) return "0.00"
+    return String.format(java.util.Locale.US, "%.2f", (runs * 6.0) / balls)
+  }
+
+  fun activeCrr(): String {
+    val (runs, balls) =
+      if (battingTeamIndex == 1L) teamARuns to teamABalls else teamBRuns to teamBBalls
+    return crrDisplay(runs, balls)
+  }
+
+  fun chaseRrr(): String? {
+    if (inningsNumber != 2L || status != "live") return null
+    val (chasingRuns, chasingBalls, target) =
+      if (battingTeamIndex == 2L) {
+        Triple(teamBRuns, teamBBalls, teamARuns + 1L)
+      } else {
+        Triple(teamARuns, teamABalls, teamBRuns + 1L)
+      }
+    val runsNeeded = (target - chasingRuns).coerceAtLeast(0L)
+    if (runsNeeded == 0L) return "0.00"
+    val ballsLeft = (totalOvers * 6L - chasingBalls).coerceAtLeast(0L)
+    if (ballsLeft <= 0L) return null
+    return String.format(java.util.Locale.US, "%.2f", (runsNeeded * 6.0) / ballsLeft)
+  }
 }

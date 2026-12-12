@@ -52,4 +52,13 @@
     <string name="pinned_live_label">PINNED LIVE</string>
     <string name="pin_channel_name">Pinned Live Score</string>
     <string name="pin_channel_desc">Persistent live cricket score updates pinned by you</string>
+    <string name="live_cricket_matches_title">Live Cricket Matches</string>
+    <string name="live_matches_subtitle">Real-time scores, current overs &amp; run rates</string>
+    <string name="live_now_count">%1$d LIVE NOW</string>
+    <string name="crr_short">CRR</string>
+    <string name="rrr_short">RRR</string>
+    <string name="overs_format">(%1$s ov)</string>
+    <string name="recent_label">Recent:</string>
+    <string name="no_live_matches_category">No live matches in %1$s right now.</string>
+    <string name="show_all_live">Show all live</string>
 </resources>
