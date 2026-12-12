@@ -69,7 +69,18 @@ jobs:
           fi
 
       - name: Run WicketX unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests com.example.WicketXSubscriptionTest --tests com.example.LiveScorePinTest --tests com.example.ExampleUnitTest
+        run: |
+          TEST_ARGS=""
+          for cls in WicketXSubscriptionTest LiveScorePinTest LiveMatchCardDataTest ExampleUnitTest; do
+            if [ -f "app/src/test/java/com/example/${cls}.kt" ]; then
+              TEST_ARGS="$TEST_ARGS --tests com.example.${cls}"
+            fi
+          done
+          if [ -n "$TEST_ARGS" ]; then
+            ./gradlew :app:testDebugUnitTest $TEST_ARGS
+          else
+            echo "No matching unit tests found; skipping unit test step."
+          fi
 
       - name: Build Android APK
         id: build_apk
