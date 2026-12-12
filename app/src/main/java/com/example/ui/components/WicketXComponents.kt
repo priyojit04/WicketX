@@ -1,0 +1,597 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsScore
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.CricketMatch
+import com.example.data.model.MatchStatus
+import com.example.data.model.SubscriptionBadge
+import com.example.data.model.TeamScore
+import com.example.data.model.TeamTintKey
+import com.example.ui.theme.TeamAustraliaGold
+import com.example.ui.theme.TeamBanGreen
+import com.example.ui.theme.TeamCskYellow
+import com.example.ui.theme.TeamEnglandBlue
+import com.example.ui.theme.TeamIndiaBlue
+import com.example.ui.theme.TeamMiBlue
+import com.example.ui.theme.TeamNzBlack
+import com.example.ui.theme.TeamPakGreen
+import com.example.ui.theme.TeamRcbRed
+import com.example.ui.theme.TeamSlBlue
+import com.example.ui.theme.TeamSouthAfricaGreen
+import com.example.ui.theme.WicketXScoreTypography
+import com.example.ui.theme.WicketXThemeTokens
+
+@Composable
+fun teamColor(tintKey: TeamTintKey): Color {
+  val colors = WicketXThemeTokens.colors
+  return when (tintKey) {
+    TeamTintKey.INDIA -> TeamIndiaBlue
+    TeamTintKey.AUSTRALIA -> TeamAustraliaGold
+    TeamTintKey.ENGLAND -> TeamEnglandBlue
+    TeamTintKey.SOUTH_AFRICA -> TeamSouthAfricaGreen
+    TeamTintKey.CSK -> TeamCskYellow
+    TeamTintKey.MI -> TeamMiBlue
+    TeamTintKey.RCB -> TeamRcbRed
+    TeamTintKey.NZ -> TeamNzBlack
+    TeamTintKey.PAK -> TeamPakGreen
+    TeamTintKey.SL -> TeamSlBlue
+    TeamTintKey.BAN -> TeamBanGreen
+    TeamTintKey.CLUB -> colors.neonGreen
+  }
+}
+
+@Composable
+fun WicketXTopBar(
+  badge: SubscriptionBadge,
+  hasUnreadAlerts: Boolean,
+  onSearchClick: () -> Unit,
+  onNotificationsClick: () -> Unit,
+  onProfileClick: () -> Unit,
+  onSettingsClick: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    color = colors.pitchBlack,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          Image(
+            painter = painterResource(id = R.drawable.wicketx_logo),
+            contentDescription = stringResource(id = R.string.cd_brand_logo),
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp)),
+          )
+          Column {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = stringResource(id = R.string.app_name),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              CompactTierTag(badge = badge)
+            }
+            Text(
+              text = stringResource(id = R.string.tagline),
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(
+            onClick = onSearchClick,
+            modifier = Modifier.size(44.dp).testTag("top_search_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Search,
+              contentDescription = stringResource(id = R.string.cd_search),
+              tint = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+          Box {
+            IconButton(
+              onClick = onNotificationsClick,
+              modifier = Modifier.size(44.dp).testTag("top_notifications_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Notifications,
+                contentDescription = stringResource(id = R.string.cd_notifications),
+                tint = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            if (hasUnreadAlerts) {
+              Box(
+                modifier =
+                  Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(colors.liveDot)
+              )
+            }
+          }
+          IconButton(
+            onClick = onProfileClick,
+            modifier = Modifier.size(44.dp).testTag("top_profile_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.AccountCircle,
+              contentDescription = stringResource(id = R.string.cd_profile),
+              tint = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+          IconButton(
+            onClick = onSettingsClick,
+            modifier = Modifier.size(44.dp).testTag("top_settings_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Settings,
+              contentDescription = stringResource(id = R.string.cd_settings),
+              tint = colors.onSurfaceVariant,
+            )
+          }
+        }
+      }
+      HorizontalDivider(color = colors.outlineVariant, thickness = 1.dp)
+    }
+  }
+}
+
+@Composable
+fun CompactTierTag(badge: SubscriptionBadge) {
+  val colors = WicketXThemeTokens.colors
+  val (bg, fg) =
+    when (badge.tier) {
+      "premium" -> colors.premiumGold.copy(alpha = 0.2f) to colors.premiumGold
+      "pro" -> colors.primaryContainer to colors.onPrimaryContainer
+      else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+    }
+  Surface(
+    color = bg,
+    shape = RoundedCornerShape(6.dp),
+  ) {
+    Text(
+      text = badge.tier.uppercase(),
+      style = MaterialTheme.typography.labelSmall,
+      color = fg,
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+  }
+}
+
+@Composable
+fun SubscriptionBadgePill(badge: SubscriptionBadge, modifier: Modifier = Modifier) {
+  val colors = WicketXThemeTokens.colors
+  val (bg, fg) =
+    when (badge.tier) {
+      "premium" -> colors.premiumGold to colors.onPremiumGold
+      "pro" -> colors.neonGreen to colors.onNeonGreen
+      else -> colors.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
+    }
+  Surface(
+    color = bg,
+    shape = RoundedCornerShape(999.dp),
+    modifier = modifier.testTag("subscription_badge_pill"),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+      Icon(
+        imageVector = if (badge.tier == "free") Icons.Filled.Star else Icons.Filled.Verified,
+        contentDescription = null,
+        tint = fg,
+        modifier = Modifier.size(14.dp),
+      )
+      Text(
+        text = badge.label,
+        style = MaterialTheme.typography.labelSmall,
+        color = fg,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+  }
+}
+
+@Composable
+fun LiveBadge(label: String = "LIVE") {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    color = colors.live,
+    shape = RoundedCornerShape(6.dp),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .size(6.dp)
+            .clip(CircleShape)
+            .background(colors.liveDot)
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+  }
+}
+
+@Composable
+fun TeamCrestBadge(
+  shortCode: String,
+  tintKey: TeamTintKey,
+  size: Dp = 30.dp,
+) {
+  val tint = teamColor(tintKey)
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier
+        .size(size)
+        .clip(RoundedCornerShape(8.dp))
+        .background(tint.copy(alpha = 0.22f))
+        .border(1.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+  ) {
+    Text(
+      text = shortCode.take(3),
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+fun BallOutcomeChip(token: String) {
+  val colors = WicketXThemeTokens.colors
+  val (bg, fg, borderCol) =
+    when (token) {
+      "6" -> Triple(colors.neonGreen, colors.onNeonGreen, colors.neonGreen)
+      "4" -> Triple(colors.primaryContainer, colors.onPrimaryContainer, colors.neonGreen.copy(alpha = 0.6f))
+      "W" -> Triple(colors.live, MaterialTheme.colorScheme.onSurface, colors.liveDot)
+      "WD", "NB" -> Triple(colors.warning.copy(alpha = 0.2f), colors.warning, colors.warning)
+      else -> Triple(colors.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, colors.outlineVariant)
+    }
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier
+        .size(28.dp)
+        .clip(CircleShape)
+        .background(bg)
+        .border(1.dp, borderCol, CircleShape),
+  ) {
+    Text(
+      text = token,
+      style = WicketXScoreTypography.ScoreSm,
+      color = fg,
+      fontWeight = FontWeight.Bold,
+    )
+  }
+}
+
+@Composable
+fun SectionHeaderRow(
+  title: String,
+  actionLabel: String,
+  testTag: String,
+  onActionClick: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.headlineMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+      text = actionLabel,
+      style = MaterialTheme.typography.labelLarge,
+      color = colors.neonGreen,
+      modifier =
+        Modifier
+          .clip(RoundedCornerShape(6.dp))
+          .clickable(onClick = onActionClick)
+          .padding(horizontal = 8.dp, vertical = 6.dp)
+          .testTag(testTag),
+    )
+  }
+}
+
+@Composable
+fun TeamScoreRow(
+  team: TeamScore,
+  isPrimaryScore: Boolean = true,
+) {
+  val colors = WicketXThemeTokens.colors
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.weight(1f),
+    ) {
+      TeamCrestBadge(shortCode = team.shortCode, tintKey = team.tintKey)
+      Text(
+        text = team.name,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (team.yetToBat) {
+      Text(
+        text = "Yet to bat",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+      )
+    } else {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = team.formattedScore,
+          style = if (isPrimaryScore) WicketXScoreTypography.ScoreMd else WicketXScoreTypography.ScoreSm,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (team.overs.isNotBlank()) {
+          Text(
+            text = "(${team.overs})",
+            style = WicketXScoreTypography.ScoreSm,
+            color = colors.onSurfaceVariant,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun MatchCard(
+  match: CricketMatch,
+  isReminded: Boolean,
+  onOpenCentre: (CricketMatch) -> Unit,
+  onToggleReminder: (String) -> Unit,
+  onScoreClubMatch: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  Card(
+    onClick = { onOpenCentre(match) },
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .testTag("match_card_${match.id}"),
+    colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+    border = BorderStroke(1.dp, colors.outlineVariant),
+    shape = MaterialTheme.shapes.large,
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = match.title,
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.onSurfaceVariant,
+          modifier = Modifier.weight(1f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        when (match.status) {
+          MatchStatus.LIVE -> LiveBadge(match.statusBadge)
+          MatchStatus.UPCOMING -> {
+            Surface(
+              color = colors.surfaceContainerHigh,
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = match.statusBadge,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.warning,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+          MatchStatus.COMPLETED -> {
+            Surface(
+              color = colors.primaryContainer,
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = match.statusBadge,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+        }
+      }
+
+      if (match.status != MatchStatus.UPCOMING) {
+        TeamScoreRow(team = match.teamA)
+        TeamScoreRow(team = match.teamB)
+      } else {
+        Text(
+          text = match.venue,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      Text(
+        text = match.summaryLine,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (match.status == MatchStatus.COMPLETED) colors.neonGreen else colors.onSurfaceVariant,
+      )
+
+      if (match.potm.isNotBlank()) {
+        Text(
+          text = match.potm,
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.warning,
+        )
+      }
+
+      if (match.status == MatchStatus.UPCOMING) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            color = colors.surfaceContainerHigh,
+            shape = RoundedCornerShape(6.dp),
+          ) {
+            Text(
+              text = match.formatLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+
+          if (match.isLocalClub) {
+            Button(
+              onClick = onScoreClubMatch,
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = colors.neonGreen,
+                  contentColor = colors.onNeonGreen,
+                ),
+              shape = MaterialTheme.shapes.small,
+              modifier = Modifier.testTag("score_match_button_${match.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SportsScore,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = stringResource(id = R.string.score_match),
+                style = MaterialTheme.typography.labelLarge,
+              )
+            }
+          } else {
+            OutlinedButton(
+              onClick = { onToggleReminder(match.id) },
+              border = BorderStroke(1.dp, if (isReminded) colors.neonGreen else colors.outline),
+              shape = MaterialTheme.shapes.small,
+              modifier = Modifier.testTag("remind_button_${match.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.NotificationsActive,
+                contentDescription = null,
+                tint = if (isReminded) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = stringResource(id = if (isReminded) R.string.reminded else R.string.remind_me),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isReminded) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}

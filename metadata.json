@@ -1,0 +1,6 @@
+{
+  "name": "WicketX",
+  "description": "Live cricket scores, match centre analytics, tournament standings, local match scoring, and demo Pro/Premium memberships.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

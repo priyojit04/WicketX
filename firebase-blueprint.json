@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated WicketX user profile, preferences, favorite teams/players, and active subscription plan reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "activePlanId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
+        "favoriteTeams": { "type": "array" },
+        "favoritePlayers": { "type": "array" },
+        "reminderMatchIds": { "type": "array" },
+        "customAlertWickets": { "type": "boolean" },
+        "customAlertMilestones": { "type": "boolean" },
+        "customAlertPowerplay": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "email",
+        "fullName",
+        "role",
+        "activePlanId",
+        "favoriteTeams",
+        "favoritePlayers",
+        "reminderMatchIds",
+        "customAlertWickets",
+        "customAlertMilestones",
+        "customAlertPowerplay",
+        "createdAt"
+      ]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "User subscription lifecycle record supporting Free lifetime, Demo Pro Monthly, Demo Pro Yearly, and Demo Premium Yearly tiers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "planId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
+        "status": { "type": "string", "enum": ["active", "demo_active", "cancelled", "expired"] },
+        "provider": { "type": "string", "enum": ["demo", "admin_grant", "razorpay", "google_play"] },
+        "startedAtMs": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "cancelAtPeriodEnd": { "type": "boolean" },
+        "demoMode": { "type": "boolean" },
+        "couponCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "planId",
+        "status",
+        "provider",
+        "startedAtMs",
+        "expiresAtMs",
+        "cancelAtPeriodEnd",
+        "demoMode",
+        "createdAt"
+      ]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Demo payment transaction and invoice record with idempotency protection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "planId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
+        "couponCode": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "discountInr": { "type": "integer" },
+        "currency": { "type": "string" },
+        "provider": { "type": "string", "enum": ["demo", "admin_grant", "razorpay", "google_play"] },
+        "idempotencyKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["demo_success", "captured", "failed", "refunded", "pending"] },
+        "invoiceNumber": { "type": "string" },
+        "demoMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "subscriptionId",
+        "planId",
+        "amountInr",
+        "discountInr",
+        "currency",
+        "provider",
+        "idempotencyKey",
+        "status",
+        "invoiceNumber",
+        "demoMode",
+        "createdAt"
+      ]
+    },
+    "SubscriptionHistoryEntry": {
+      "title": "SubscriptionHistoryEntry",
+      "description": "Immutable audit log of subscription activations, upgrades, cancellations, expiry downgrades, and demo grants.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subscriptionId": { "type": "string" },
+        "action": { "type": "string", "enum": ["activated", "upgraded", "cancelled", "expired_downgrade", "admin_extended", "admin_granted", "admin_revoked"] },
+        "fromPlanId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
+        "toPlanId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "subscriptionId",
+        "action",
+        "fromPlanId",
+        "toPlanId",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "LocalMatchRecord": {
+      "title": "LocalMatchRecord",
+      "description": "User-scored local club match record created from the interactive Score Match tool.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "matchTitle": { "type": "string" },
+        "venue": { "type": "string" },
+        "totalOvers": { "type": "integer" },
+        "teamAName": { "type": "string" },
+        "teamBName": { "type": "string" },
+        "battingTeamIndex": { "type": "integer" },
+        "inningsNumber": { "type": "integer" },
+        "teamARuns": { "type": "integer" },
+        "teamAWickets": { "type": "integer" },
+        "teamABalls": { "type": "integer" },
+        "teamBRuns": { "type": "integer" },
+        "teamBWickets": { "type": "integer" },
+        "teamBBalls": { "type": "integer" },
+        "recentBalls": { "type": "array" },
+        "status": { "type": "string", "enum": ["live", "completed"] },
+        "resultText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "matchTitle",
+        "venue",
+        "totalOvers",
+        "teamAName",
+        "teamBName",
+        "battingTeamIndex",
+        "inningsNumber",
+        "teamARuns",
+        "teamAWickets",
+        "teamABalls",
+        "teamBRuns",
+        "teamBWickets",
+        "teamBBalls",
+        "recentBalls",
+        "status",
+        "resultText",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Per-user WicketX account profile and preferences."
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Per-user subscription records."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Per-user demo payment invoices and transaction log."
+    },
+    "/users/{userId}/subscription_history/{historyId}": {
+      "schema": { "$ref": "#/entities/SubscriptionHistoryEntry" },
+      "description": "Per-user immutable subscription audit log."
+    },
+    "/users/{userId}/local_matches/{matchId}": {
+      "schema": { "$ref": "#/entities/LocalMatchRecord" },
+      "description": "Per-user interactive club cricket match scoring records."
+    }
+  }
+}

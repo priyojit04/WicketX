@@ -1,0 +1,248 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads/writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        ('email' in request.auth.token &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email == 'priyojitchowdhury2001@gmail.com' &&
+         request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidPlanId(planId) {
+      return planId in ['free', 'pro_monthly', 'pro_yearly', 'premium_yearly'];
+    }
+
+    function isValidUserAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 255 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.role in ['user', 'admin'] &&
+             isValidPlanId(data.activePlanId) &&
+             data.favoriteTeams is list && data.favoriteTeams.size() <= 10 &&
+             (data.favoriteTeams.size() == 0 || data.favoriteTeams[0] is string) &&
+             data.favoritePlayers is list && data.favoritePlayers.size() <= 15 &&
+             (data.favoritePlayers.size() == 0 || data.favoritePlayers[0] is string) &&
+             data.reminderMatchIds is list && data.reminderMatchIds.size() <= 30 &&
+             (data.reminderMatchIds.size() == 0 || data.reminderMatchIds[0] is string) &&
+             data.customAlertWickets is bool &&
+             data.customAlertMilestones is bool &&
+             data.customAlertPowerplay is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidSubscription(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidPlanId(data.planId) &&
+             data.status in ['active', 'demo_active', 'cancelled', 'expired'] &&
+             data.provider in ['demo', 'admin_grant', 'razorpay', 'google_play'] &&
+             data.startedAtMs is int && data.startedAtMs >= 0 &&
+             data.expiresAtMs is int && data.expiresAtMs >= 0 &&
+             data.cancelAtPeriodEnd is bool &&
+             data.demoMode is bool &&
+             (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.subscriptionId is string && data.subscriptionId.size() >= 1 && data.subscriptionId.size() <= 128 &&
+             isValidPlanId(data.planId) &&
+             (!('couponCode' in data) || (data.couponCode is string && data.couponCode.size() <= 32)) &&
+             data.amountInr is int && data.amountInr >= 0 && data.amountInr <= 10000 &&
+             data.discountInr is int && data.discountInr >= 0 && data.discountInr <= 10000 &&
+             data.currency == 'INR' &&
+             data.provider in ['demo', 'admin_grant', 'razorpay', 'google_play'] &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128 &&
+             data.status in ['demo_success', 'captured', 'failed', 'refunded', 'pending'] &&
+             data.invoiceNumber is string && data.invoiceNumber.size() >= 8 && data.invoiceNumber.size() <= 40 &&
+             data.demoMode is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.subscriptionId is string && data.subscriptionId.size() >= 1 && data.subscriptionId.size() <= 128 &&
+             data.action in ['activated', 'upgraded', 'cancelled', 'expired_downgrade', 'admin_extended', 'admin_granted', 'admin_revoked'] &&
+             isValidPlanId(data.fromPlanId) &&
+             isValidPlanId(data.toPlanId) &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidLocalMatch(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.matchTitle is string && data.matchTitle.size() >= 1 && data.matchTitle.size() <= 100 &&
+             data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 80 &&
+             data.totalOvers is int && data.totalOvers >= 1 && data.totalOvers <= 50 &&
+             data.teamAName is string && data.teamAName.size() >= 1 && data.teamAName.size() <= 40 &&
+             data.teamBName is string && data.teamBName.size() >= 1 && data.teamBName.size() <= 40 &&
+             data.battingTeamIndex in [1, 2] &&
+             data.inningsNumber in [1, 2] &&
+             data.teamARuns is int && data.teamARuns >= 0 && data.teamARuns <= 2000 &&
+             data.teamAWickets is int && data.teamAWickets >= 0 && data.teamAWickets <= 10 &&
+             data.teamABalls is int && data.teamABalls >= 0 && data.teamABalls <= 300 &&
+             data.teamBRuns is int && data.teamBRuns >= 0 && data.teamBRuns <= 2000 &&
+             data.teamBWickets is int && data.teamBWickets >= 0 && data.teamBWickets <= 10 &&
+             data.teamBBalls is int && data.teamBBalls >= 0 && data.teamBBalls <= 300 &&
+             data.recentBalls is list && data.recentBalls.size() <= 18 &&
+             (data.recentBalls.size() == 0 || data.recentBalls[0] is string) &&
+             data.status in ['live', 'completed'] &&
+             data.resultText is string && data.resultText.size() <= 140 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'user' &&
+                       incoming().keys().hasAll(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt', 'updatedAt']) &&
+                       isValidUserAccount(incoming());
+      allow update: if isValidId(userId) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserAccount(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           incoming().role == existing().role &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /subscriptions/{subscriptionId} {
+        allow get: if isValidId(userId) && isValidId(subscriptionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+                         isValidId(subscriptionId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         (isAdmin() || incoming().demoMode == true) &&
+                         incoming().keys().hasAll(['userId', 'planId', 'status', 'provider', 'startedAtMs', 'expiresAtMs', 'cancelAtPeriodEnd', 'demoMode', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'planId', 'status', 'provider', 'startedAtMs', 'expiresAtMs', 'cancelAtPeriodEnd', 'demoMode', 'couponCode', 'createdAt', 'updatedAt']) &&
+                         isValidSubscription(incoming());
+        allow update: if isValidId(userId) &&
+                         isValidId(subscriptionId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSubscription(incoming()) &&
+                         (
+                           isAdmin() ||
+                           (
+                             existing().status != 'expired' &&
+                             (
+                               (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelAtPeriodEnd', 'updatedAt']) &&
+                                incoming().status == 'cancelled' && incoming().cancelAtPeriodEnd == true) ||
+                               (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                                incoming().status == 'expired') ||
+                               (incoming().diff(existing()).affectedKeys().hasOnly(['expiresAtMs', 'status', 'cancelAtPeriodEnd', 'updatedAt']) &&
+                                incoming().demoMode == true)
+                             )
+                           )
+                         );
+        allow delete: if isValidId(userId) && isValidId(subscriptionId) && isAdmin();
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+                         isValidId(transactionId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         (isAdmin() || (incoming().demoMode == true && incoming().provider in ['demo', 'admin_grant'])) &&
+                         incoming().keys().hasAll(['userId', 'subscriptionId', 'planId', 'amountInr', 'discountInr', 'currency', 'provider', 'idempotencyKey', 'status', 'invoiceNumber', 'demoMode', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'subscriptionId', 'planId', 'couponCode', 'amountInr', 'discountInr', 'currency', 'provider', 'idempotencyKey', 'status', 'invoiceNumber', 'demoMode', 'createdAt']) &&
+                         isValidTransaction(incoming());
+        allow update, delete: if isAdmin();
+      }
+
+      match /subscription_history/{historyId} {
+        allow get: if isValidId(userId) && isValidId(historyId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+                         isValidId(historyId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'subscriptionId', 'action', 'fromPlanId', 'toPlanId', 'notes', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'subscriptionId', 'action', 'fromPlanId', 'toPlanId', 'notes', 'createdAt']) &&
+                         isValidHistoryEntry(incoming());
+        allow update, delete: if isAdmin();
+      }
+
+      match /local_matches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+                         isValidId(matchId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'matchTitle', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'status', 'resultText', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'matchTitle', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'status', 'resultText', 'createdAt', 'updatedAt']) &&
+                         isValidLocalMatch(incoming());
+        allow update: if isValidId(userId) &&
+                         isValidId(matchId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidLocalMatch(incoming()) &&
+                         (
+                           isAdmin() ||
+                           (
+                             existing().status != 'completed' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets',
+                               'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls',
+                               'recentBalls', 'status', 'resultText', 'updatedAt'
+                             ])
+                           )
+                         );
+        allow delete: if isValidId(userId) && isValidId(matchId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}
