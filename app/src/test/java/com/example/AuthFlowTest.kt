@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
@@ -13,6 +14,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.auth.PendingAuthProfile
 import com.example.data.auth.classifyGoogleAuthError
 import com.example.data.auth.classifyGoogleAuthErrorDetail
+import com.example.data.auth.isUserManualCancellation
+import com.example.data.auth.shouldFallbackToGoogleIdOption
 import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.WicketXTheme
 import com.google.android.gms.common.api.ApiException
@@ -20,6 +23,7 @@ import com.google.android.gms.common.api.Status
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -46,12 +50,28 @@ class AuthFlowTest {
   }
 
   @Test
+  fun accountReauthFailedTriggersFallbackWhileManualUserCancellationDoesNot() {
+    val reauthCancellation = GetCredentialCancellationException("[16] Account reauth failed.")
+    assertFalse(isUserManualCancellation(reauthCancellation))
+    assertTrue(shouldFallbackToGoogleIdOption(reauthCancellation))
+
+    val manualCancellation = GetCredentialCancellationException("activity is cancelled by the user.")
+    assertTrue(isUserManualCancellation(manualCancellation))
+    assertFalse(shouldFallbackToGoogleIdOption(manualCancellation))
+
+    val noCredential = NoCredentialException("Cannot find a matching credential")
+    assertFalse(isUserManualCancellation(noCredential))
+    assertTrue(shouldFallbackToGoogleIdOption(noCredential))
+  }
+
+  @Test
   fun classifyGoogleAuthErrorMapsCommonCredentialAndSignatureFailures() {
     val noCredMsg = classifyGoogleAuthError(NoCredentialException("Cannot find a matching credential"))
     assertTrue(noCredMsg.contains("Google account", ignoreCase = true))
 
-    val cancelMsg = classifyGoogleAuthError(GetCredentialCancellationException("activity is cancelled by the user."))
-    assertTrue(cancelMsg.contains("cancelled", ignoreCase = true))
+    val cancelDetail = classifyGoogleAuthErrorDetail(GetCredentialCancellationException("activity is cancelled by the user."))
+    assertTrue(cancelDetail.isManualCancellation)
+    assertTrue(cancelDetail.message.contains("cancelled", ignoreCase = true))
 
     val devErrorDetail =
       classifyGoogleAuthErrorDetail(
@@ -64,8 +84,9 @@ class AuthFlowTest {
     val code28444Msg = classifyGoogleAuthError(RuntimeException("[28444] Developer console is not set up correctly."))
     assertTrue(code28444Msg.contains("SHA-1", ignoreCase = true))
 
-    val reauthDetail = classifyGoogleAuthErrorDetail(RuntimeException("[16] Account reauth failed."))
-    assertTrue(reauthDetail.message.contains("re-authentication", ignoreCase = true))
+    val reauthDetail = classifyGoogleAuthErrorDetail(GetCredentialCancellationException("[16] Account reauth failed."))
+    assertFalse(reauthDetail.isManualCancellation)
+    assertTrue(reauthDetail.message.contains("reauth failed [16]", ignoreCase = true))
     assertNull(reauthDetail.copyableSha1)
 
     val providerMissingMsg = classifyGoogleAuthError(GetCredentialProviderConfigurationException("Provider missing"))
@@ -76,7 +97,7 @@ class AuthFlowTest {
   }
 
   @Test
-  fun authScreenSignUpModeDisplaysRoleSelectorVisibleErrorBannerAndSwitchesToLogin() {
+  fun authScreenSignUpModeDisplaysRoleSelectorVisibleErrorBannerWithRetryAndSwitchesToLogin() {
     val sampleError = "No Google account is signed in on this device."
     composeTestRule.setContent {
       WicketXTheme {
@@ -92,9 +113,10 @@ class AuthFlowTest {
 
     composeTestRule.onNodeWithText("Create Player Account").assertIsDisplayed()
     composeTestRule.onNodeWithText("Preferred Cricket Role").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Sign up with Google").assertIsDisplayed()
     composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_retry_button").assertIsDisplayed()
     composeTestRule.onNodeWithText(sampleError).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Sign up with Google").performScrollTo().assertIsDisplayed()
 
     // Selecting role updates PendingAuthProfile
     composeTestRule.onNodeWithText("Bowler").performClick()

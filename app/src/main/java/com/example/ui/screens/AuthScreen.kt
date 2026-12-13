@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -215,7 +216,7 @@ fun AuthScreen(
               isLoading = isLoading,
               errorDetail = errorDetail,
               onDismissError = { errorDetail = null },
-              onGoogleSignIn = {
+              onGoogleSignIn = { clearStateFirst ->
                 errorDetail = null
                 PendingAuthProfile.preferredRole = if (isSignUpMode) selectedRole else "All-Rounder"
                 isLoading = true
@@ -235,6 +236,7 @@ fun AuthScreen(
                     isLoading = false
                     errorDetail = detail
                   },
+                  clearExistingStateFirst = clearStateFirst,
                 )
               },
             )
@@ -428,7 +430,7 @@ private fun LoginOrSignUpStepContent(
   isLoading: Boolean,
   errorDetail: AuthErrorDetail?,
   onDismissError: () -> Unit,
-  onGoogleSignIn: () -> Unit,
+  onGoogleSignIn: (clearStateFirst: Boolean) -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
   val clipboardManager = LocalClipboardManager.current
@@ -645,28 +647,53 @@ private fun LoginOrSignUpStepContent(
                 }
               }
               val sha1 = errorDetail.copyableSha1
-              if (!sha1.isNullOrBlank()) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
                 OutlinedButton(
-                  onClick = {
-                    clipboardManager.setText(AnnotatedString(sha1))
-                    shaCopied = true
-                  },
-                  border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.7f)),
+                  onClick = { onGoogleSignIn(true) },
+                  enabled = !isLoading,
+                  border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.8f)),
                   shape = MaterialTheme.shapes.small,
-                  modifier = Modifier.fillMaxWidth().height(40.dp).testTag("copy_sha1_button"),
+                  modifier = Modifier.weight(1f).height(40.dp).testTag("auth_retry_button"),
                 ) {
                   Icon(
-                    imageVector = Icons.Filled.ContentCopy,
+                    imageVector = Icons.Filled.Refresh,
                     contentDescription = null,
                     tint = colors.neonGreen,
                     modifier = Modifier.size(16.dp),
                   )
                   Spacer(Modifier.width(6.dp))
                   Text(
-                    text = if (shaCopied) "SHA-1 Copied to Clipboard" else "Copy Installed APK SHA-1",
+                    text = "Retry",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.neonGreen,
                   )
+                }
+                if (!sha1.isNullOrBlank()) {
+                  OutlinedButton(
+                    onClick = {
+                      clipboardManager.setText(AnnotatedString(sha1))
+                      shaCopied = true
+                    },
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.weight(1.4f).height(40.dp).testTag("copy_sha1_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.ContentCopy,
+                      contentDescription = null,
+                      tint = colors.onSurfaceVariant,
+                      modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                      text = if (shaCopied) "SHA-1 Copied" else "Copy SHA-1",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                  }
                 }
               }
             }
@@ -674,7 +701,7 @@ private fun LoginOrSignUpStepContent(
         }
 
         Button(
-          onClick = onGoogleSignIn,
+          onClick = { onGoogleSignIn(false) },
           enabled = !isLoading,
           colors =
             ButtonDefaults.buttonColors(
