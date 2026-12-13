@@ -20,7 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Notifications
@@ -495,13 +499,52 @@ fun RunRatePill(
 }
 
 @Composable
-fun PinScoreButton(
-  isPinned: Boolean,
+fun FollowToggleButton(
+  isFollowed: Boolean,
   onClick: () -> Unit,
   testTag: String,
   modifier: Modifier = Modifier,
 ) {
   val colors = WicketXThemeTokens.colors
+  Surface(
+    onClick = onClick,
+    color = if (isFollowed) colors.primaryContainer else colors.surfaceContainerHigh,
+    shape = RoundedCornerShape(8.dp),
+    border = BorderStroke(1.dp, if (isFollowed) colors.neonGreen else colors.outline),
+    modifier = modifier.minimumInteractiveComponentSize().testTag(testTag),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+      Icon(
+        imageVector = if (isFollowed) Icons.Filled.Check else Icons.Filled.Add,
+        contentDescription = stringResource(id = if (isFollowed) R.string.following_cta else R.string.follow_cta),
+        tint = if (isFollowed) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(15.dp),
+      )
+      Text(
+        text = stringResource(id = if (isFollowed) R.string.following_cta else R.string.follow_cta),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (isFollowed) colors.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+      )
+    }
+  }
+}
+
+@Composable
+fun PinScoreButton(
+  isPinned: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+  labelOverride: String? = null,
+) {
+  val colors = WicketXThemeTokens.colors
+  val labelText =
+    labelOverride ?: stringResource(id = if (isPinned) R.string.pinned_score else R.string.pin_score)
   Surface(
     onClick = onClick,
     color = if (isPinned) colors.primaryContainer else colors.surfaceContainerHigh,
@@ -516,12 +559,12 @@ fun PinScoreButton(
     ) {
       Icon(
         imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-        contentDescription = stringResource(id = if (isPinned) R.string.pinned_score else R.string.pin_score),
+        contentDescription = labelText,
         tint = if (isPinned) colors.neonGreen else colors.onSurfaceVariant,
         modifier = Modifier.size(14.dp),
       )
       Text(
-        text = stringResource(id = if (isPinned) R.string.pinned_score else R.string.pin_score),
+        text = labelText,
         style = MaterialTheme.typography.labelSmall,
         color = if (isPinned) colors.onPrimaryContainer else colors.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
@@ -536,6 +579,10 @@ fun PinnedLiveScoreBar(
   onOpenPinned: () -> Unit,
   onUnpin: () -> Unit,
   modifier: Modifier = Modifier,
+  trackedCount: Int = 1,
+  activeIndex: Int = 0,
+  onPreviousMatch: (() -> Unit)? = null,
+  onNextMatch: (() -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   Surface(
@@ -561,10 +608,20 @@ fun PinnedLiveScoreBar(
               )
             )
           )
-          .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+          .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      Image(
+        painter = painterResource(id = R.drawable.wicketx_logo),
+        contentDescription = stringResource(id = R.string.cd_brand_logo),
+        contentScale = ContentScale.Crop,
+        modifier =
+          Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(8.dp)),
+      )
+
       Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -573,14 +630,30 @@ fun PinnedLiveScoreBar(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          LiveBadge(stringResource(id = R.string.pinned_live_label))
+          LiveBadge(summary.badgeText.ifBlank { stringResource(id = R.string.pinned_live_label) })
           Text(
             text = summary.titleLine,
             style = MaterialTheme.typography.labelMedium,
             color = colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
           )
+          if (summary.trackingLabel.isNotBlank()) {
+            Surface(
+              color = colors.pitchBlack,
+              shape = RoundedCornerShape(4.dp),
+            ) {
+              Text(
+                text = summary.trackingLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.neonGreen,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+              )
+            }
+          }
         }
         Text(
           text = summary.scoreLine,
@@ -600,6 +673,41 @@ fun PinnedLiveScoreBar(
 
       if (summary.lastBall != null) {
         BallOutcomeChip(token = summary.lastBall)
+      }
+
+      if (trackedCount > 1 && onPreviousMatch != null && onNextMatch != null) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          IconButton(
+            onClick = onPreviousMatch,
+            modifier = Modifier.size(32.dp).testTag("pinned_bar_prev_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+              contentDescription = "Previous live match",
+              tint = colors.neonGreen,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          Text(
+            text = "${activeIndex + 1}/$trackedCount",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant,
+          )
+          IconButton(
+            onClick = onNextMatch,
+            modifier = Modifier.size(32.dp).testTag("pinned_bar_next_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "Next live match",
+              tint = colors.neonGreen,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
       }
 
       IconButton(

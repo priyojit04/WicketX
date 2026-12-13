@@ -70,6 +70,8 @@ import com.example.data.model.NewsArticle
 import com.example.data.model.TeamRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
+import com.example.notifications.CricketFollowCatalog
+import com.example.ui.components.FollowToggleButton
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.PinScoreButton
 import com.example.ui.components.TeamCrestBadge
@@ -101,6 +103,11 @@ fun SeriesTabScreen(
   onRegisterTeamInTournament: (tournamentId: String, team: TeamRecord) -> Unit = { _, _ -> },
   onPlayTournamentMatch: (tournamentName: String, tournamentId: String) -> Unit = { _, _ -> },
   onOpenMatchCentre: (CricketMatch) -> Unit = {},
+  followedTeams: Set<String> = emptySet(),
+  followedTournaments: Set<String> = emptySet(),
+  onToggleFollowTeam: (String) -> Unit = {},
+  onToggleFollowTournament: (String) -> Unit = {},
+  onOpenTournamentDetails: (TournamentRecord) -> Unit = {},
 ) {
   val colors = WicketXThemeTokens.colors
   var selectedId by rememberSaveable(initialSeriesId) {
@@ -423,7 +430,8 @@ fun SeriesTabScreen(
       modifier =
         Modifier
           .widthIn(max = 760.dp)
-          .fillMaxSize(),
+          .fillMaxSize()
+          .testTag("series_tab_list"),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -514,6 +522,13 @@ fun SeriesTabScreen(
               modifier = Modifier.padding(16.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              val isActiveTournamentFollowed =
+                CricketFollowCatalog.isTournamentFollowed(
+                  tournamentId = activeTournament.id,
+                  tournamentName = activeTournament.name,
+                  followedTournaments = followedTournaments,
+                  publicTournaments = dashboard.publicTournaments,
+                )
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -525,13 +540,23 @@ fun SeriesTabScreen(
                   color = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.weight(1f),
                 )
-                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
-                  Text(
-                    text = activeTournament.formatTag,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  FollowToggleButton(
+                    isFollowed = isActiveTournamentFollowed,
+                    onClick = { onToggleFollowTournament(activeTournament.name.ifBlank { activeTournament.id }) },
+                    testTag = "series_active_tournament_follow_button",
                   )
+                  Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                      text = activeTournament.formatTag,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.onPrimaryContainer,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                  }
                 }
               }
               Text(
@@ -649,10 +674,29 @@ fun SeriesTabScreen(
                 color = colors.neonGreen,
               )
 
+              val isTournamentFollowed =
+                CricketFollowCatalog.isTournamentFollowed(
+                  tournamentId = tournament.id,
+                  tournamentName = tournament.name,
+                  followedTournaments = followedTournaments,
+                  publicTournaments = dashboard.publicTournaments,
+                )
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
+                FollowToggleButton(
+                  isFollowed = isTournamentFollowed,
+                  onClick = { onToggleFollowTournament(tournament.name.ifBlank { tournament.id }) },
+                  testTag = "tournament_follow_button_${tournament.id}",
+                )
+                OutlinedButton(
+                  onClick = { onOpenTournamentDetails(tournament) },
+                  border = BorderStroke(1.dp, colors.outline),
+                  modifier = Modifier.height(40.dp).testTag("series_view_tournament_${tournament.id}"),
+                ) {
+                  Text("Details", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge)
+                }
                 if (!isSuspended) {
                   Button(
                     onClick = { onPlayTournamentMatch(tournament.name, tournament.id) },
@@ -718,10 +762,16 @@ fun SeriesTabScreen(
           }
         }
         items(dashboard.publicTeams, key = { "pub_team_${it.id}" }) { team ->
+          val isTeamFollowed =
+            CricketFollowCatalog.isTeamRecordFollowed(
+              team = team,
+              followedTeams = followedTeams,
+              publicTeams = dashboard.publicTeams,
+            )
           Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("public_team_card_${team.id}"),
             colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-            border = BorderStroke(1.dp, colors.outlineVariant),
+            border = BorderStroke(1.dp, if (isTeamFollowed) colors.neonGreen.copy(alpha = 0.65f) else colors.outlineVariant),
             shape = MaterialTheme.shapes.large,
           ) {
             Row(
@@ -736,12 +786,114 @@ fun SeriesTabScreen(
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )
+                Text(
+                  text = "${team.tournamentIds.size} Cup(s)",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.neonGreen,
+                )
               }
-              Text(
-                text = "${team.tournamentIds.size} Cup(s)",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.neonGreen,
+              Spacer(Modifier.width(8.dp))
+              FollowToggleButton(
+                isFollowed = isTeamFollowed,
+                onClick = { onToggleFollowTeam(team.name.ifBlank { team.shortCode }) },
+                testTag = "team_follow_button_${team.id}",
               )
+            }
+          }
+        }
+      }
+
+      // Quick Auto-Live Follow Directory (Major Tournaments & Cricket Teams)
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag("series_auto_follow_directory_card"),
+          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "Auto-Live Follow: Tournaments",
+              style = MaterialTheme.typography.titleMedium,
+              color = colors.neonGreen,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              CricketFollowCatalog.popularTournaments.forEach { preset ->
+                val isFollowed =
+                  CricketFollowCatalog.isTournamentFollowed(
+                    tournamentId = preset.id,
+                    tournamentName = preset.displayName,
+                    followedTournaments = followedTournaments,
+                    publicTournaments = dashboard.publicTournaments,
+                  )
+                FilterChip(
+                  selected = isFollowed,
+                  onClick = { onToggleFollowTournament(preset.displayName) },
+                  label = {
+                    Text(if (isFollowed) "✓ ${preset.displayName}" else "+ ${preset.displayName}")
+                  },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = colors.primaryContainer,
+                      selectedLabelColor = colors.onPrimaryContainer,
+                      containerColor = colors.pitchBlack,
+                      labelColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = isFollowed,
+                      borderColor = colors.outlineVariant,
+                      selectedBorderColor = colors.neonGreen,
+                    ),
+                  modifier = Modifier.testTag("series_follow_preset_tournament_${preset.id}"),
+                )
+              }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant)
+            Text(
+              text = "Auto-Live Follow: Teams",
+              style = MaterialTheme.typography.titleMedium,
+              color = colors.neonGreen,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              CricketCatalogData.availableTeams.forEach { teamName ->
+                val isFollowed =
+                  CricketFollowCatalog.isTeamFollowed(
+                    teamName = teamName,
+                    followedTeams = followedTeams,
+                    publicTeams = dashboard.publicTeams,
+                  )
+                FilterChip(
+                  selected = isFollowed,
+                  onClick = { onToggleFollowTeam(teamName) },
+                  label = {
+                    Text(if (isFollowed) "✓ $teamName" else "+ $teamName")
+                  },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = colors.primaryContainer,
+                      selectedLabelColor = colors.onPrimaryContainer,
+                      containerColor = colors.pitchBlack,
+                      labelColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                  border =
+                    FilterChipDefaults.filterChipBorder(
+                      enabled = true,
+                      selected = isFollowed,
+                      borderColor = colors.outlineVariant,
+                      selectedBorderColor = colors.neonGreen,
+                    ),
+                  modifier = Modifier.testTag("series_follow_preset_team_$teamName"),
+                )
+              }
             }
           }
         }
@@ -760,6 +912,9 @@ fun TournamentDetailsScreen(
   onPlayTournamentMatch: (String, String) -> Unit = { _, _ -> },
   onAttemptRegisterTeam: (String) -> Unit = {},
   onBack: () -> Unit,
+  isTournamentFollowed: Boolean = false,
+  pinnedMatchIds: Set<String> = emptySet(),
+  onToggleFollowTournament: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -947,12 +1102,17 @@ fun TournamentDetailsScreen(
                 }
               }
 
-              if (!isSuspended) {
-                HorizontalDivider(color = colors.outlineVariant)
-                FlowRow(
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+              HorizontalDivider(color = colors.outlineVariant)
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                FollowToggleButton(
+                  isFollowed = isTournamentFollowed,
+                  onClick = onToggleFollowTournament,
+                  testTag = "tournament_details_follow_button",
+                )
+                if (!isSuspended) {
                   Button(
                     onClick = { onPlayTournamentMatch(tournament.name, tournament.id) },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
@@ -1003,7 +1163,8 @@ fun TournamentDetailsScreen(
         } else {
           items(associatedMatches, key = { it.id }) { matchRecord ->
             val isPinned =
-              dashboard.account.pinnedMatchId == matchRecord.id ||
+              pinnedMatchIds.contains(matchRecord.id) ||
+                dashboard.account.pinnedMatchId == matchRecord.id ||
                 dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
             TournamentMatchDetailCard(
               record = matchRecord,

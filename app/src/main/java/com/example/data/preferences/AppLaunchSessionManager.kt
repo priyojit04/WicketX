@@ -51,17 +51,17 @@ class AppLaunchSessionManager(
 
   override fun beginFreshLaunch() {
     processState.isActive = false
-    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).commit()
+    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).apply()
   }
 
   override fun markSessionStarted() {
     processState.isActive = true
-    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).commit()
+    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).apply()
   }
 
   override fun restoreActiveSession() {
     processState.isActive = true
-    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).commit()
+    prefs.edit().putBoolean(KEY_EXPLICIT_EXIT, false).apply()
   }
 
   override fun clearSessionOnExit() {

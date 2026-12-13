@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -186,6 +187,14 @@ class WicketXViewModel(
 
   private val autoDowngradedSubIds = mutableSetOf<String>()
 
+  private val _secondarySyncEnabled = MutableStateFlow(false)
+
+  fun startSecondarySync() {
+    if (!_secondarySyncEnabled.value) {
+      _secondarySyncEnabled.value = true
+    }
+  }
+
   init {
     viewModelScope.launch {
       if (currentUser != null) {
@@ -249,13 +258,22 @@ class WicketXViewModel(
     }
   }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun <T> deferredStream(
+    defaultValue: T,
+    provider: () -> Flow<T>,
+  ): Flow<T> =
+    _secondarySyncEnabled.flatMapLatest { enabled ->
+      if (enabled) provider().onStart { emit(defaultValue) } else flowOf(defaultValue)
+    }
+
   private val publicDirectoryFlow =
     combine(
-      repository.observePublicMatches(),
-      repository.observePublicTournaments(),
-      repository.observePublicTeams(),
-      repository.observePublicClubs(),
-      repository.observePublicPlayers(),
+      repository.observePublicMatches().onStart { emit(emptyList()) },
+      repository.observePublicTournaments().onStart { emit(emptyList()) },
+      deferredStream(emptyList()) { repository.observePublicTeams() },
+      deferredStream(emptyList()) { repository.observePublicClubs() },
+      deferredStream(emptyList()) { repository.observePublicPlayers() },
     ) { matches, tournaments, teams, clubs, players ->
       PublicDirectoryBundle(
         matches = matches,
@@ -265,6 +283,30 @@ class WicketXViewModel(
         players = players,
       )
     }
+
+  private fun buildInitialDashboard(): UiState<WicketXUserDashboard> {
+    if (currentUserId.isNullOrBlank()) {
+      return UiState.Success(WicketXUserDashboard.guestDashboard())
+    }
+    val initialAccount =
+      UserAccount(
+        userId = currentUserId,
+        email = currentUser?.email ?: "",
+        phoneNumber = currentUser?.phoneNumber ?: "",
+        fullName = currentUser?.displayName?.takeIf { it.isNotBlank() }
+          ?: currentUser?.phoneNumber?.takeLast(4)?.let { "Player $it" }
+          ?: "Cricket Fan",
+      )
+    val summary = WicketXRepository.resolveStatusSummary(initialAccount, emptyList())
+    val role = if (isVerifiedAdmin(initialAccount)) AccessRole.ADMIN else AccessRole.USER
+    return UiState.Success(
+      WicketXUserDashboard(
+        accessRole = role,
+        account = initialAccount,
+        statusSummary = summary,
+      )
+    )
+  }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private val authenticatedDashboardFlow: Flow<UiState<WicketXUserDashboard>> =
@@ -283,25 +325,27 @@ class WicketXViewModel(
     } else {
       val uid = currentUserId
       val accountAndProfileFlow =
-        repository.observeUserAccount(uid).flatMapLatest { account ->
-          val uniqueId = account?.playerUniqueId.orEmpty()
-          val isAdmin = isVerifiedAdmin(account)
-          combine(
-            repository.observePlayerProfile(uniqueId),
-            if (isAdmin) repository.observeModerationReports() else flowOf(emptyList()),
-            repository.observeUserSupportTickets(uid),
-          ) { profile, reports, tickets ->
-            AccountMetadataTriple(account, profile, reports, tickets)
+        repository.observeUserAccount(uid)
+          .onStart { emit(null) }
+          .flatMapLatest { account ->
+            val uniqueId = account?.playerUniqueId.orEmpty()
+            val isAdmin = isVerifiedAdmin(account)
+            combine(
+              deferredStream<PlayerProfileRecord?>(null) { repository.observePlayerProfile(uniqueId) },
+              if (isAdmin) deferredStream(emptyList()) { repository.observeModerationReports() } else flowOf(emptyList()),
+              deferredStream(emptyList()) { repository.observeUserSupportTickets(uid) },
+            ) { profile, reports, tickets ->
+              AccountMetadataTriple(account, profile, reports, tickets)
+            }
           }
-        }
 
       val privateBundlesFlow =
         combine(
           accountAndProfileFlow,
-          repository.observeSubscriptions(uid),
-          repository.observeTransactions(uid),
-          repository.observeHistory(uid),
-          repository.observeOwnedPlayerProfiles(uid),
+          repository.observeSubscriptions(uid).onStart { emit(emptyList()) },
+          deferredStream(emptyList()) { repository.observeTransactions(uid) },
+          deferredStream(emptyList()) { repository.observeHistory(uid) },
+          deferredStream(emptyList()) { repository.observeOwnedPlayerProfiles(uid) },
         ) { accountMeta, subs, txs, hist, ownedProfiles ->
           PrivateUserBundle(accountMeta, subs, txs, hist, ownedProfiles)
         }
@@ -373,8 +417,8 @@ class WicketXViewModel(
       }
       .stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = UiState.Loading,
+        started = SharingStarted.Eagerly,
+        initialValue = buildInitialDashboard(),
       )
 
   fun setTeamFilter(team: String) {
@@ -448,6 +492,20 @@ class WicketXViewModel(
         }
     }
     return nextPinned.isNotEmpty()
+  }
+
+  fun syncPinnedMatch(matchId: String) {
+    if (currentUserId.isNullOrBlank()) return
+    viewModelScope.launch {
+      repository.updatePinnedMatch(matchId)
+    }
+  }
+
+  fun syncFavoriteTeamsQuiet(teams: List<String>) {
+    if (currentUserId.isNullOrBlank()) return
+    viewModelScope.launch {
+      repository.updateFavoriteTeams(teams)
+    }
   }
 
   fun unpinMatch() {

@@ -94,6 +94,7 @@ fun MatchesTabScreen(
   onOpenLocalScorer: (String?) -> Unit,
   onDeleteLocalMatch: (String) -> Unit,
   onViewTournament: (TournamentRecord) -> Unit = {},
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   val colors = WicketXThemeTokens.colors
   var filterIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -292,7 +293,8 @@ fun MatchesTabScreen(
         items(displayedMatches, key = { it.id }) { matchRecord ->
           val canManage = dashboard.canManageMatch(matchRecord)
           val isPinned =
-            dashboard.account.pinnedMatchId == matchRecord.id ||
+            pinnedMatchIds.contains(matchRecord.id) ||
+              dashboard.account.pinnedMatchId == matchRecord.id ||
               dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
           val associatedTournament =
             remember(matchRecord.id, matchRecord.tournamentId, matchRecord.tournamentName, dashboard.publicTournaments) {
@@ -395,6 +397,7 @@ fun AllLiveMatchesScreen(
   onDeleteLocalMatch: (String) -> Unit,
   onViewTournament: (TournamentRecord) -> Unit = {},
   onBack: () -> Unit,
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   BackHandler(onBack = onBack)
 
@@ -608,7 +611,8 @@ fun AllLiveMatchesScreen(
           items(displayedRecords, key = { it.id }) { matchRecord ->
             val canManage = dashboard.canManageMatch(matchRecord)
             val isPinned =
-              dashboard.account.pinnedMatchId == matchRecord.id ||
+              pinnedMatchIds.contains(matchRecord.id) ||
+                dashboard.account.pinnedMatchId == matchRecord.id ||
                 dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
             val associatedTournament =
               remember(matchRecord.id, matchRecord.tournamentId, matchRecord.tournamentName, dashboard.publicTournaments) {
@@ -934,6 +938,7 @@ fun MatchCentreScreen(
   onBack: () -> Unit,
   onOpenUpgrade: () -> Unit,
   onViewTournament: (TournamentRecord) -> Unit = {},
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   BackHandler(onBack = onBack)
 
@@ -1012,10 +1017,18 @@ fun MatchCentreScreen(
             ) {
               when (match.status) {
                 MatchStatus.LIVE -> {
+                  val isMatchPinned =
+                    pinnedMatchIds.contains(match.id) ||
+                      dashboard.account.pinnedMatchId == match.id ||
+                      dashboard.account.pinnedMatchId == "local:${match.id}"
                   PinScoreButton(
-                    isPinned = dashboard.account.pinnedMatchId == match.id,
+                    isPinned = isMatchPinned,
                     onClick = { onTogglePin(match.id) },
                     testTag = "match_centre_pin_button",
+                    labelOverride =
+                      stringResource(
+                        id = if (isMatchPinned) R.string.pinned_to_notifications_cta else R.string.pin_live_score_cta,
+                      ),
                   )
                   LiveBadge(match.statusBadge)
                 }

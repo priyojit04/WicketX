@@ -21,11 +21,11 @@ class OnboardingPreferences(
     prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
 
   override fun markOnboardingCompleted() {
-    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).commit()
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).apply()
   }
 
   override fun resetOnboarding() {
-    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, false).commit()
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, false).apply()
   }
 
   companion object {

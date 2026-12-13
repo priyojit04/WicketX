@@ -121,4 +121,17 @@
     <string name="view_tournament_cta">View Tournament</string>
     <string name="tournament_details_title">Tournament Details</string>
     <string name="tournament_matches_heading">Tournament Matches</string>
+    <string name="pin_live_score_cta">Pin Live Score</string>
+    <string name="pinned_to_notifications_cta">Pinned</string>
+    <string name="open_match_action">Open</string>
+    <string name="stop_live_score_action">Stop</string>
+    <string name="follow_cta">Follow</string>
+    <string name="following_cta">Following</string>
+    <string name="auto_live_score_title">Smart Live Score &amp; Auto-Follow</string>
+    <string name="auto_live_master_label">Auto Live Score</string>
+    <string name="auto_live_teams_label">Auto-Show Followed Teams</string>
+    <string name="auto_live_tournaments_label">Auto-Show Followed Tournaments</string>
+    <string name="manual_pin_alerts_label">Manual Pin Live Notifications</string>
+    <string name="enable_notifications_cta">Enable Notifications</string>
+    <string name="stop_all_live_notifications">Stop All Active</string>
 </resources>

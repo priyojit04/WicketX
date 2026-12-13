@@ -31,9 +31,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -86,6 +90,12 @@ import com.example.data.model.ClubRecord
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.SubscriptionPlanId
+import com.example.data.preferences.LiveScoreSettingsState
+import com.example.data.repository.CricketCatalogData
+import com.example.notifications.CricketFollowCatalog
+import com.example.notifications.TrackedLiveMatch
+import com.example.ui.components.FollowToggleButton
+import com.example.ui.components.LiveBadge
 import com.example.ui.components.SubscriptionBadgePill
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
@@ -102,11 +112,21 @@ fun FollowingScreen(
   onToggleFollowClub: (ClubRecord) -> Unit,
   onOpenMyClubs: () -> Unit,
   onBack: () -> Unit,
+  liveSettings: LiveScoreSettingsState = LiveScoreSettingsState(),
+  onToggleFollowTeam: (String) -> Unit = {},
+  onToggleFollowTournament: (String) -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
   val followedPlayers = dashboard.account.favoritePlayers
-  val followedTeams = dashboard.account.favoriteTeams
+  val followedTeams =
+    remember(liveSettings.followedTeams, dashboard.account.favoriteTeams) {
+      if (liveSettings.followedTeams.isNotEmpty() || dashboard.isGuest) {
+        liveSettings.followedTeams.toList()
+      } else {
+        dashboard.account.favoriteTeams
+      }
+    }
   val followedClubs =
     remember(dashboard.publicClubs, dashboard.account.followedClubIds) {
       dashboard.publicClubs.filter { dashboard.account.followedClubIds.contains(it.id) }
@@ -217,7 +237,7 @@ fun FollowingScreen(
           }
         }
 
-        // Followed Teams Section
+        // Followed Teams Section (Auto Live Score Eligible)
         item {
           Card(
             modifier = Modifier.fillMaxWidth().testTag("following_teams_card"),
@@ -233,7 +253,7 @@ fun FollowingScreen(
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.neonGreen)
-                  Text("Favorite Teams (${followedTeams.size})", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                  Text("Followed Teams (${followedTeams.size})", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
                 TextButton(
                   onClick = onEditFavoriteTeams,
@@ -242,33 +262,134 @@ fun FollowingScreen(
                   Text("Edit Teams", color = colors.neonGreen)
                 }
               }
-              if (followedTeams.isEmpty()) {
+              Text(
+                text = "Matches featuring any followed team automatically appear as live score notifications.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+              val candidateTeams =
+                remember(CricketCatalogData.availableTeams, dashboard.publicTeams, followedTeams) {
+                  (CricketCatalogData.availableTeams + dashboard.publicTeams.map { it.name } + followedTeams)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
+                }
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                candidateTeams.forEach { teamName ->
+                  val isFollowed =
+                    CricketFollowCatalog.isTeamFollowed(
+                      teamName = teamName,
+                      followedTeams = followedTeams.toSet(),
+                      publicTeams = dashboard.publicTeams,
+                    )
+                  FilterChip(
+                    selected = isFollowed,
+                    onClick = { onToggleFollowTeam(teamName) },
+                    label = { Text(teamName) },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = if (isFollowed) Icons.Filled.Check else Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    colors =
+                      FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.primaryContainer,
+                        selectedLabelColor = colors.onPrimaryContainer,
+                        selectedLeadingIconColor = colors.neonGreen,
+                        containerColor = colors.pitchBlack,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = colors.onSurfaceVariant,
+                      ),
+                    border =
+                      FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isFollowed,
+                        borderColor = colors.outlineVariant,
+                        selectedBorderColor = colors.neonGreen,
+                      ),
+                    modifier = Modifier.testTag("follow_team_chip_$teamName"),
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Followed Tournaments Section (Auto Live Score Eligible)
+        item {
+          val followedTournaments = liveSettings.followedTournaments
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("following_tournaments_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.neonGreen)
                 Text(
-                  text = "No favorite teams selected yet. Tap Edit Teams to customize your feed.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = colors.onSurfaceVariant,
+                  text = "Followed Tournaments (${followedTournaments.size})",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
                 )
-              } else {
-                FlowRow(
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  followedTeams.forEach { team ->
-                    Surface(
-                      color = colors.primaryContainer,
-                      shape = RoundedCornerShape(999.dp),
-                      border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
-                    ) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                      ) {
-                        Icon(Icons.Filled.Favorite, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(14.dp))
-                        Text(team, style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-                      }
-                    }
-                  }
+              }
+              Text(
+                text = "Any live match inside a followed tournament shows live updates automatically and stops on completion.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+              val tournamentOptions =
+                remember(dashboard.publicTournaments) {
+                  val presets = CricketFollowCatalog.popularTournaments.map { it.displayName to it.formatTag }
+                  val dbOnes = dashboard.publicTournaments.map { it.name to it.formatTag }
+                  (presets + dbOnes).distinctBy { it.first.lowercase() }
+                }
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                tournamentOptions.forEach { (tName, fmt) ->
+                  val isFollowed =
+                    CricketFollowCatalog.isTournamentFollowed(
+                      tournamentId = tName,
+                      tournamentName = tName,
+                      followedTournaments = followedTournaments,
+                      publicTournaments = dashboard.publicTournaments,
+                    )
+                  FilterChip(
+                    selected = isFollowed,
+                    onClick = { onToggleFollowTournament(tName) },
+                    label = { Text("$tName ($fmt)") },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = if (isFollowed) Icons.Filled.Check else Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    },
+                    colors =
+                      FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.primaryContainer,
+                        selectedLabelColor = colors.onPrimaryContainer,
+                        selectedLeadingIconColor = colors.neonGreen,
+                        containerColor = colors.pitchBlack,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = colors.onSurfaceVariant,
+                      ),
+                    border =
+                      FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isFollowed,
+                        borderColor = colors.outlineVariant,
+                        selectedBorderColor = colors.neonGreen,
+                      ),
+                    modifier = Modifier.testTag("follow_tournament_chip_$tName"),
+                  )
                 }
               }
             }
@@ -336,6 +457,7 @@ fun FollowingScreen(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
   dashboard: WicketXUserDashboard,
@@ -350,17 +472,30 @@ fun SettingsScreen(
   onRequestSignIn: () -> Unit,
   onSignOut: () -> Unit,
   onBack: () -> Unit,
+  liveSettings: LiveScoreSettingsState = LiveScoreSettingsState(),
+  activeTrackedMatches: List<TrackedLiveMatch> = emptyList(),
+  canPostPromotedLiveUpdates: Boolean = false,
+  onRequestNotificationPermission: () -> Unit = {},
+  onOpenPromotedNotificationSettings: () -> Unit = {},
+  onToggleAutoLiveScore: (Boolean) -> Unit = {},
+  onToggleAutoFollowTeams: (Boolean) -> Unit = {},
+  onToggleAutoFollowTournaments: (Boolean) -> Unit = {},
+  onToggleManualPin: (Boolean) -> Unit = {},
+  onOpenMatchCentre: (String) -> Unit = {},
+  onStopTrackedMatch: (String) -> Unit = {},
+  onStopAllTrackedMatches: () -> Unit = {},
+  onOpenFollowing: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
   val hasPro = dashboard.hasFeature(EntitlementFeature.CUSTOM_ALERTS)
-  val isPinned = dashboard.account.pinnedMatchId.isNotBlank()
+  val isPinned = liveSettings.manuallyPinnedMatchIds.isNotEmpty() || dashboard.account.pinnedMatchId.isNotBlank()
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
       HubScreenTopBar(
         title = "Settings",
-        subtitle = "Alerts, Teams, Notifications & Account Preferences",
+        subtitle = "Auto Live Score, Teams, Notifications & Account Preferences",
         onBack = onBack,
         backTestTag = "settings_back_button",
       )
@@ -374,6 +509,194 @@ fun SettingsScreen(
             .testTag("settings_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
+        // Smart Live Score & Auto-Follow Notification Controls
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag("settings_auto_live_card"),
+          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.PushPin, contentDescription = null, tint = colors.neonGreen)
+                Text(
+                  text = stringResource(id = R.string.auto_live_score_title),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              if (activeTrackedMatches.isNotEmpty()) {
+                LiveBadge("${activeTrackedMatches.size} ACTIVE")
+              }
+            }
+
+            if (!canPostNotifications) {
+              Surface(
+                color = colors.error.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, colors.error.copy(alpha = 0.6f)),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = "Notifications are disabled. Grant permission to show live score updates.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Button(
+                    onClick = onRequestNotificationPermission,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                    modifier = Modifier.testTag("settings_enable_notifications_button"),
+                  ) {
+                    Text(stringResource(id = R.string.enable_notifications_cta), fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            } else if (android.os.Build.VERSION.SDK_INT >= 36 && !canPostPromotedLiveUpdates) {
+              Surface(
+                color = colors.pitchBlack,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = "Android 16 Promoted Live Updates can be enabled in system notification settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                  )
+                  TextButton(
+                    onClick = onOpenPromotedNotificationSettings,
+                    modifier = Modifier.testTag("settings_promoted_live_button"),
+                  ) {
+                    Text("Allow", color = colors.neonGreen)
+                  }
+                }
+              }
+            }
+
+            SettingsToggleRow(
+              label = stringResource(id = R.string.auto_live_master_label),
+              checked = liveSettings.autoLiveScoreEnabled,
+              enabled = true,
+              testTag = "settings_auto_live_switch",
+              onCheckedChange = onToggleAutoLiveScore,
+            )
+            SettingsToggleRow(
+              label = "${stringResource(id = R.string.auto_live_teams_label)} (${liveSettings.followedTeams.size})",
+              checked = liveSettings.autoFollowTeamsEnabled,
+              enabled = liveSettings.autoLiveScoreEnabled,
+              testTag = "settings_auto_team_switch",
+              onCheckedChange = onToggleAutoFollowTeams,
+            )
+            SettingsToggleRow(
+              label = "${stringResource(id = R.string.auto_live_tournaments_label)} (${liveSettings.followedTournaments.size})",
+              checked = liveSettings.autoFollowTournamentsEnabled,
+              enabled = liveSettings.autoLiveScoreEnabled,
+              testTag = "settings_auto_tournament_switch",
+              onCheckedChange = onToggleAutoFollowTournaments,
+            )
+            SettingsToggleRow(
+              label = stringResource(id = R.string.manual_pin_alerts_label),
+              checked = liveSettings.manualPinEnabled,
+              enabled = true,
+              testTag = "settings_manual_pin_switch",
+              onCheckedChange = onToggleManualPin,
+            )
+
+            OutlinedButton(
+              onClick = onOpenFollowing,
+              border = BorderStroke(1.dp, colors.neonGreen),
+              modifier = Modifier.fillMaxWidth().height(44.dp).testTag("settings_manage_following_button"),
+            ) {
+              Text("Manage Followed Teams & Tournaments", color = colors.neonGreen)
+            }
+
+            if (activeTrackedMatches.isNotEmpty()) {
+              HorizontalDivider(color = colors.outlineVariant)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "Active Live Notifications (${activeTrackedMatches.size})",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = colors.neonGreen,
+                )
+                TextButton(
+                  onClick = onStopAllTrackedMatches,
+                  modifier = Modifier.testTag("settings_stop_all_button"),
+                ) {
+                  Text(stringResource(id = R.string.stop_all_live_notifications), color = colors.warning)
+                }
+              }
+              activeTrackedMatches.forEach { tracked ->
+                Surface(
+                  color = colors.pitchBlack,
+                  border = BorderStroke(1.dp, colors.outlineVariant),
+                  shape = MaterialTheme.shapes.medium,
+                  modifier = Modifier.fillMaxWidth().testTag("settings_active_match_${tracked.matchId}"),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                      Text(
+                        text = tracked.summary.titleLine,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                      Text(
+                        text = tracked.summary.scoreLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.neonGreen,
+                      )
+                      Text(
+                        text = tracked.matchedLabels.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                      )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                      TextButton(
+                        onClick = { onOpenMatchCentre(tracked.matchId) },
+                        modifier = Modifier.testTag("settings_open_match_${tracked.matchId}"),
+                      ) {
+                        Text(stringResource(id = R.string.open_match_action), color = colors.neonGreen)
+                      }
+                      TextButton(
+                        onClick = { onStopTrackedMatch(tracked.matchId) },
+                        modifier = Modifier.testTag("settings_stop_match_${tracked.matchId}"),
+                      ) {
+                        Text(stringResource(id = R.string.stop_live_score_action), color = colors.warning)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
         // Custom Match Alerts Card
         Card(
           modifier = Modifier.fillMaxWidth(),
@@ -598,6 +921,7 @@ private fun SettingsToggleRow(
   label: String,
   checked: Boolean,
   enabled: Boolean,
+  testTag: String? = null,
   onCheckedChange: (Boolean) -> Unit,
 ) {
   Row(
@@ -615,6 +939,7 @@ private fun SettingsToggleRow(
       checked = checked && enabled,
       onCheckedChange = onCheckedChange,
       enabled = enabled,
+      modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
     )
   }
 }

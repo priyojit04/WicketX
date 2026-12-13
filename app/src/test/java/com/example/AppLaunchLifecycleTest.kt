@@ -7,8 +7,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
@@ -94,9 +94,9 @@ class AppLaunchLifecycleTest {
     composeTestRule.waitForIdle()
 
     assertTrue(sessionManager.isSessionActiveInProcess())
-    composeTestRule.waitUntil(timeoutMillis = 8_000L) {
-      composeTestRule.onAllNodesWithTag("nav_matches").fetchSemanticsNodes().isNotEmpty()
-    }
+    // Direct instant transition to Home without any loading screen or spinner delay
+    composeTestRule.onNodeWithText("Loading WicketX Matchday...").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_feed_list").assertIsDisplayed()
     composeTestRule.onNodeWithTag("nav_matches").assertIsDisplayed()
 
     // 2. Navigate to News tab, open an editorial article overlay, and verify overlay survives recreation
@@ -157,5 +157,27 @@ class AppLaunchLifecycleTest {
     Robolectric.buildActivity(MainActivity::class.java).setup()
     assertFalse(sessionManager.isSessionActiveInProcess())
     assertFalse(sessionManager.wasExplicitlyExited())
+  }
+
+  @Test
+  fun skippingOnboardingOpensHomeDirectlyWithZeroLoadingSpinnerOrBlankScreen() {
+    val sessionManager = AppLaunchSessionManager(context)
+    composeTestRule.setContent {
+      WicketXTheme {
+        WicketXRootApp(
+          initialShowIntro = true,
+          sessionStore = sessionManager,
+        )
+      }
+    }
+
+    composeTestRule.mainClock.advanceTimeBy(5500L)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("onboarding_skip_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithText("Loading WicketX Matchday...").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("onboarding_pager_screen").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("home_feed_list").assertIsDisplayed()
   }
 }

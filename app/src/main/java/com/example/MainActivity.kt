@@ -3,8 +3,10 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -18,7 +20,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +51,6 @@ import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.SportsCricket
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,16 +83,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.util.Consumer
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -106,12 +107,17 @@ import com.example.data.model.NewsArticle
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.preferences.AppLaunchSessionManager
 import com.example.data.preferences.AppLaunchSessionStore
+import com.example.data.preferences.InMemoryLiveScorePreferencesStore
 import com.example.data.preferences.LaunchDisposition
+import com.example.data.preferences.LiveScorePreferences
 import com.example.data.preferences.OnboardingPreferences
 import com.example.data.repository.CricketCatalogData
 import com.example.data.repository.WicketXRepository
+import com.example.notifications.CricketFollowCatalog
+import com.example.notifications.LiveScoreBackgroundScheduler
 import com.example.notifications.LiveScorePinNotifier
-import com.example.notifications.resolvePinnedScore
+import com.example.notifications.SmartLiveScoreCoordinator
+import com.example.notifications.TrackedLiveMatch
 import com.example.ui.components.PinnedLiveScoreBar
 import com.example.ui.components.WicketXTopBar
 import com.example.ui.screens.AllLiveMatchesScreen
@@ -146,6 +152,7 @@ import com.example.ui.screens.WicketXMoreMenuSheet
 import com.example.ui.theme.WicketXTheme
 import com.example.ui.theme.WicketXThemeTokens
 import com.example.ui.viewmodel.UiState
+import com.example.ui.viewmodel.WicketXUserDashboard
 import com.example.ui.viewmodel.WicketXViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -154,6 +161,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 enum class WicketXTab(
   val labelRes: Int,
@@ -543,6 +551,26 @@ fun WicketXRootApp(
     onDispose { activity?.removeOnNewIntentListener(listener) }
   }
 
+  val sessionKey = currentUser?.uid ?: "guest"
+  val viewModel: WicketXViewModel =
+    viewModel(
+      key = sessionKey,
+      factory = viewModelFactory {
+        initializer {
+          val app = checkNotNull(this[APPLICATION_KEY])
+          val savedStateHandle = createSavedStateHandle()
+          val dbId = app.getString(R.string.firestore_database_id)
+          val firestore = FirebaseFirestore.getInstance(dbId)
+          WicketXViewModel(
+            repository = WicketXRepository(firestore),
+            currentUserId = currentUser?.uid,
+            currentUser = currentUser,
+            savedStateHandle = savedStateHandle,
+          )
+        }
+      },
+    )
+
   Surface(
     modifier = Modifier.fillMaxSize(),
     color = MaterialTheme.colorScheme.background,
@@ -557,6 +585,8 @@ fun WicketXRootApp(
       )
     } else {
       WicketXMainShell(
+        viewModel = viewModel,
+        sessionKey = sessionKey,
         currentUser = currentUser,
         pendingOpenMatchId = pendingOpenMatchId,
         onConsumedOpenMatch = { pendingOpenMatchId = null },
@@ -576,6 +606,8 @@ fun WicketXRootApp(
 
 @Composable
 private fun WicketXMainShell(
+  viewModel: WicketXViewModel,
+  sessionKey: String,
   currentUser: FirebaseUser?,
   pendingOpenMatchId: String?,
   onConsumedOpenMatch: () -> Unit,
@@ -585,26 +617,10 @@ private fun WicketXMainShell(
 ) {
   val context = LocalContext.current
   val colors = WicketXThemeTokens.colors
-  val sessionKey = currentUser?.uid ?: "guest"
 
-  val viewModel: WicketXViewModel =
-    viewModel(
-      key = sessionKey,
-      factory = viewModelFactory {
-        initializer {
-          val app = checkNotNull(this[APPLICATION_KEY])
-          val savedStateHandle = createSavedStateHandle()
-          val dbId = app.getString(R.string.firestore_database_id)
-          val firestore = FirebaseFirestore.getInstance(dbId)
-          WicketXViewModel(
-            repository = WicketXRepository(firestore),
-            currentUserId = currentUser?.uid,
-            currentUser = currentUser,
-            savedStateHandle = savedStateHandle,
-          )
-        }
-      },
-    )
+  LaunchedEffect(viewModel) {
+    viewModel.startSecondarySync()
+  }
 
   val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
   val allLiveMatchesState by viewModel.allLiveMatches.collectAsStateWithLifecycle()
@@ -636,18 +652,118 @@ private fun WicketXMainShell(
   var openEditNameRequest by rememberSaveable { mutableStateOf(false) }
 
   val snackbarHostState = remember { SnackbarHostState() }
+  val scope = rememberCoroutineScope()
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val liveScorePrefs = remember(context) { LiveScorePreferences(context) }
+  val liveSettings by liveScorePrefs.settingsState.collectAsStateWithLifecycle()
+  val smartCoordinator = remember(liveScorePrefs) { SmartLiveScoreCoordinator(liveScorePrefs) }
+  var activeTrackedMatches by remember { mutableStateOf<List<TrackedLiveMatch>>(emptyList()) }
+  var notificationPermissionVersion by remember { mutableIntStateOf(0) }
+  var hasSeededAccountFavorites by rememberSaveable(sessionKey) { mutableStateOf(false) }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          notificationPermissionVersion++
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val showFeedback: (String) -> Unit = { message ->
+    scope.launch { snackbarHostState.showSnackbar(message) }
+  }
 
   val notificationPermissionLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      notificationPermissionVersion++
+      if (!granted) {
+        showFeedback("Notification permission is off. Live scores stay visible inside the app bar.")
+      }
+    }
 
-  val triggerPinMatch: (String) -> Unit = { matchId ->
-    val nowPinned = viewModel.togglePinMatch(matchId)
-    if (nowPinned &&
-      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+  val requestNotifPermissionIfNeeded: () -> Unit = {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       !LiveScorePinNotifier.canPostNotifications(context)
     ) {
       notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+  }
+
+  val openAppNotificationSettings: () -> Unit = {
+    val intent =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+      } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+          data = Uri.fromParts("package", context.packageName, null)
+        }
+      }
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+  }
+
+  val openPromotedLiveUpdateSettings: () -> Unit = {
+    val promotedIntent =
+      Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS").apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        data = Uri.fromParts("package", context.packageName, null)
+      }
+    runCatching { context.startActivity(promotedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+      .onFailure { openAppNotificationSettings() }
+  }
+
+  val triggerPinMatch: (String) -> Unit = { rawMatchId ->
+    val cleanId = InMemoryLiveScorePreferencesStore.normalizeMatchId(rawMatchId)
+    val nowPinned = liveScorePrefs.togglePinMatch(cleanId)
+    if (!nowPinned) {
+      LiveScorePinNotifier.cancelMatchNotification(context, cleanId)
+    }
+    if (currentUser != null) {
+      viewModel.syncPinnedMatch(liveScorePrefs.currentState().manuallyPinnedMatchIds.firstOrNull().orEmpty())
+    }
+    showFeedback(
+      if (nowPinned) "Live score pinned to notifications" else "Live score unpinned"
+    )
+    if (nowPinned) {
+      requestNotifPermissionIfNeeded()
+    }
+  }
+
+  val triggerToggleFollowTeam: (String) -> Unit = { teamName ->
+    val added = liveScorePrefs.toggleFollowTeam(teamName)
+    if (currentUser != null) {
+      viewModel.syncFavoriteTeamsQuiet(liveScorePrefs.currentState().followedTeams.toList())
+    }
+    showFeedback(
+      if (added) "Following $teamName — live matches will auto-show" else "Unfollowed $teamName"
+    )
+    if (added) {
+      requestNotifPermissionIfNeeded()
+    }
+  }
+
+  val triggerToggleFollowTournament: (String) -> Unit = { tournamentName ->
+    val added = liveScorePrefs.toggleFollowTournament(tournamentName)
+    showFeedback(
+      if (added) "Following $tournamentName — live matches will auto-show" else "Unfollowed $tournamentName"
+    )
+    if (added) {
+      requestNotifPermissionIfNeeded()
+    }
+  }
+
+  val stopOrDismissTrackedMatch: (String) -> Unit = { rawMatchId ->
+    val cleanId = InMemoryLiveScorePreferencesStore.normalizeMatchId(rawMatchId)
+    liveScorePrefs.dismissMatchNotification(cleanId)
+    LiveScorePinNotifier.cancelMatchNotification(context, cleanId)
+    if (currentUser != null) {
+      viewModel.syncPinnedMatch(liveScorePrefs.currentState().manuallyPinnedMatchIds.firstOrNull().orEmpty())
+    }
+    showFeedback("Stopped live score updates for this match")
   }
 
   val dispatchProtectedAction: (PendingAuthAction) -> Unit = { action ->
@@ -785,8 +901,7 @@ private fun WicketXMainShell(
         currentOverlay is WicketXOverlay.MyTournaments ||
         currentOverlay is WicketXOverlay.MyTeams ||
         currentOverlay is WicketXOverlay.MyClubs ||
-        currentOverlay is WicketXOverlay.RegisterClub ||
-        currentOverlay is WicketXOverlay.Following
+        currentOverlay is WicketXOverlay.RegisterClub
       ) {
         activeOverlay = null
       }
@@ -805,8 +920,27 @@ private fun WicketXMainShell(
   }
 
   LaunchedEffect(Unit) {
-    LiveScorePinNotifier.unpinEvents.collect {
-      viewModel.unpinMatch()
+    LiveScorePinNotifier.unpinEvents.collect { rawId ->
+      val cleanId = InMemoryLiveScorePreferencesStore.normalizeMatchId(rawId)
+      if (cleanId.isNotEmpty()) {
+        liveScorePrefs.dismissMatchNotification(cleanId)
+      }
+      val dashPinned =
+        (dashboardState as? UiState.Success)?.data?.account?.pinnedMatchId?.let {
+          InMemoryLiveScorePreferencesStore.normalizeMatchId(it)
+        }.orEmpty()
+      if (cleanId.isEmpty() || dashPinned == cleanId) {
+        viewModel.unpinMatch()
+      }
+    }
+  }
+
+  LaunchedEffect(Unit) {
+    LiveScorePinNotifier.dismissEvents.collect { rawId ->
+      val cleanId = InMemoryLiveScorePreferencesStore.normalizeMatchId(rawId)
+      if (cleanId.isNotEmpty()) {
+        liveScorePrefs.dismissMatchNotification(cleanId)
+      }
     }
   }
 
@@ -859,38 +993,6 @@ private fun WicketXMainShell(
   }
 
   when (val state = dashboardState) {
-    is UiState.Loading -> {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.Center,
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          Image(
-            painter = painterResource(id = R.drawable.wicketx_logo),
-            contentDescription = stringResource(id = R.string.cd_brand_logo),
-            contentScale = ContentScale.Crop,
-            modifier =
-              Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(16.dp)),
-          )
-          CircularProgressIndicator(color = colors.neonGreen)
-          Text(
-            text = "Loading WicketX Matchday...",
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.onSurfaceVariant,
-          )
-        }
-      }
-    }
-
     is UiState.Error -> {
       Box(
         modifier =
@@ -930,20 +1032,68 @@ private fun WicketXMainShell(
       }
     }
 
-    is UiState.Success -> {
-      val dashboard = state.data
-      val pinnedSummary =
-        remember(dashboard.account.pinnedMatchId, dashboard.publicMatches) {
-          resolvePinnedScore(dashboard.account.pinnedMatchId, dashboard.publicMatches)
+    is UiState.Loading, is UiState.Success -> {
+      val dashboard =
+        (state as? UiState.Success)?.data ?: WicketXUserDashboard.guestDashboard()
+      val pinnedMatchIds = remember(liveSettings.manuallyPinnedMatchIds) { liveSettings.manuallyPinnedMatchIds.toSet() }
+      val canPostNotif =
+        remember(notificationPermissionVersion, context) {
+          LiveScorePinNotifier.canPostNotifications(context)
+        }
+      val canPostPromoted =
+        remember(notificationPermissionVersion, context) {
+          LiveScorePinNotifier.canPostPromotedLiveUpdates(context)
         }
 
-      LaunchedEffect(pinnedSummary) {
-        if (pinnedSummary != null) {
-          LiveScorePinNotifier.showOrUpdatePinnedNotification(context, pinnedSummary)
-        } else {
-          LiveScorePinNotifier.cancelPinnedNotification(context)
+      LaunchedEffect(dashboard.isGuest, dashboard.account.userId, dashboard.account.favoriteTeams, dashboard.account.pinnedMatchId) {
+        if (!dashboard.isGuest && !hasSeededAccountFavorites) {
+          hasSeededAccountFavorites = true
+          if (liveSettings.followedTeams.isEmpty() && dashboard.account.favoriteTeams.isNotEmpty()) {
+            liveScorePrefs.setFollowedTeams(dashboard.account.favoriteTeams)
+          }
+          val acctPinned = InMemoryLiveScorePreferencesStore.normalizeMatchId(dashboard.account.pinnedMatchId)
+          if (acctPinned.isNotEmpty() &&
+            !liveSettings.manuallyPinnedMatchIds.contains(acctPinned) &&
+            !liveSettings.dismissedMatchIds.contains(acctPinned) &&
+            !liveSettings.completedStoppedMatchIds.contains(acctPinned)
+          ) {
+            liveScorePrefs.pinMatch(acctPinned)
+          }
         }
       }
+
+      var lastScheduledPoll by remember { mutableStateOf<Boolean?>(null) }
+      LaunchedEffect(
+        liveSettings,
+        dashboard.publicMatches,
+        dashboard.publicTournaments,
+        dashboard.publicTeams,
+        notificationPermissionVersion,
+      ) {
+        val result =
+          smartCoordinator.syncMatches(
+            context = context,
+            matches = dashboard.publicMatches,
+            tournaments = dashboard.publicTournaments,
+            teams = dashboard.publicTeams,
+          )
+        activeTrackedMatches = result.activeTrackedMatches
+        val shouldPoll =
+          (liveSettings.autoLiveScoreEnabled &&
+            ((liveSettings.autoFollowTeamsEnabled && liveSettings.followedTeams.isNotEmpty()) ||
+              (liveSettings.autoFollowTournamentsEnabled && liveSettings.followedTournaments.isNotEmpty()))) ||
+            (liveSettings.manualPinEnabled && liveSettings.manuallyPinnedMatchIds.isNotEmpty())
+        if (lastScheduledPoll != shouldPoll) {
+          lastScheduledPoll = shouldPoll
+          LiveScoreBackgroundScheduler.syncSchedule(context, shouldPollInBackground = shouldPoll)
+        }
+      }
+
+      val activeTrackedMatch =
+        remember(activeTrackedMatches, liveSettings.activeSelectedMatchId) {
+          activeTrackedMatches.firstOrNull { it.matchId == liveSettings.activeSelectedMatchId }
+            ?: activeTrackedMatches.firstOrNull()
+        }
 
       LaunchedEffect(dashboard.subscriptions, currentUser?.uid) {
         if (currentUser != null) {
@@ -951,10 +1101,22 @@ private fun WicketXMainShell(
         }
       }
 
-      if (showTeamsEditor && !dashboard.isGuest) {
+      if (showTeamsEditor) {
         FavoriteTeamsEditorDialog(
-          currentTeams = dashboard.account.favoriteTeams,
-          onSave = { viewModel.saveFavoriteTeams(it) },
+          currentTeams =
+            if (liveSettings.followedTeams.isNotEmpty() || dashboard.isGuest) {
+              liveSettings.followedTeams.toList()
+            } else {
+              dashboard.account.favoriteTeams
+            },
+          onSave = { selectedTeams ->
+            liveScorePrefs.setFollowedTeams(selectedTeams)
+            if (!dashboard.isGuest) {
+              viewModel.saveFavoriteTeams(selectedTeams)
+            } else {
+              showFeedback("Followed teams updated for Auto Live Score")
+            }
+          },
           onDismiss = { showTeamsEditor = false },
         )
       }
@@ -1006,13 +1168,14 @@ private fun WicketXMainShell(
                   dashboard = dashboard,
                   onLoadMore = { viewModel.loadMoreLiveMatches() },
                   onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
-                  onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                  onTogglePin = { id -> triggerPinMatch(id) },
                   onOpenLocalScorer = { localId -> requireAuth(PendingAuthAction.OpenLocalScorer(localId)) },
                   onDeleteLocalMatch = { localId -> requireAuth(PendingAuthAction.DeleteLocalMatch(localId)) },
                   onViewTournament = { tournament ->
                     activeOverlay = WicketXOverlay.TournamentDetails(tournament.id, returnToOverlayKey = "all_live_matches")
                   },
                   onBack = { activeOverlay = null },
+                  pinnedMatchIds = pinnedMatchIds,
                 )
               }
 
@@ -1026,7 +1189,7 @@ private fun WicketXMainShell(
                   MatchCentreScreen(
                     match = match,
                     dashboard = dashboard,
-                    onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                    onTogglePin = { id -> triggerPinMatch(id) },
                     onBack = { activeOverlay = null },
                     onOpenUpgrade = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
                     onViewTournament = { tournament ->
@@ -1036,6 +1199,7 @@ private fun WicketXMainShell(
                           returnToOverlayKey = "match_centre:${match.id}",
                         )
                     },
+                    pinnedMatchIds = pinnedMatchIds,
                   )
                 } else {
                   BackHandler { activeOverlay = null }
@@ -1083,16 +1247,26 @@ private fun WicketXMainShell(
                 }
                 val tournament = dashboard.publicTournaments.firstOrNull { it.id == overlay.tournamentId }
                 if (tournament != null) {
+                  val isFollowed =
+                    CricketFollowCatalog.isTournamentFollowed(
+                      tournamentId = tournament.id,
+                      tournamentName = tournament.name,
+                      followedTournaments = liveSettings.followedTournaments,
+                      publicTournaments = dashboard.publicTournaments,
+                    )
                   TournamentDetailsScreen(
                     tournament = tournament,
                     dashboard = dashboard,
                     onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
-                    onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                    onTogglePin = { id -> triggerPinMatch(id) },
                     onPlayTournamentMatch = { tournamentName, tournamentId ->
                       requireAuth(PendingAuthAction.OpenLocalScorer(null, tournamentName, tournamentId))
                     },
                     onAttemptRegisterTeam = { tId -> requireAuth(PendingAuthAction.RegisterTeam(tId)) },
                     onBack = returnOverlay,
+                    isTournamentFollowed = isFollowed,
+                    pinnedMatchIds = pinnedMatchIds,
+                    onToggleFollowTournament = { triggerToggleFollowTournament(tournament.name) },
                   )
                 } else {
                   BackHandler(onBack = returnOverlay)
@@ -1135,7 +1309,8 @@ private fun WicketXMainShell(
                   pinnedMatchId = dashboard.account.pinnedMatchId,
                   userPlayerProfile = dashboard.playerProfile,
                   isBusy = isActionBusy,
-                  onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                  onTogglePin = { id -> triggerPinMatch(id) },
+                  pinnedMatchIds = pinnedMatchIds,
                   onLookupPlayerById = { rawId, cb -> viewModel.lookupPlayerByUniqueId(rawId, cb) },
                   onCreateMatch = { title, tournamentName, tournamentId, venue, overs, teamA, teamB, rosterPlayers, initialStatus ->
                     viewModel.createLocalClubMatch(
@@ -1279,13 +1454,14 @@ private fun WicketXMainShell(
                   dashboard = dashboard,
                   onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
                   onOpenScorer = { localId -> requireAuth(PendingAuthAction.OpenLocalScorer(localId)) },
-                  onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                  onTogglePin = { id -> triggerPinMatch(id) },
                   onToggleReminder = { matchId -> requireAuth(PendingAuthAction.ToggleReminder(matchId)) },
                   onDeleteMatch = { localId -> requireAuth(PendingAuthAction.DeleteLocalMatch(localId)) },
                   onViewTournament = { tournament ->
                     activeOverlay = WicketXOverlay.TournamentDetails(tournament.id, returnToOverlayKey = "my_tournaments")
                   },
                   onBack = { activeOverlay = null },
+                  pinnedMatchIds = pinnedMatchIds,
                 )
               }
 
@@ -1357,31 +1533,76 @@ private fun WicketXMainShell(
                     requireAuth(PendingAuthAction.ToggleFavoritePlayer(playerName))
                   },
                   onOpenPlayer = { p -> activePlayerDialogId = p.playerUniqueId.ifBlank { p.id } },
-                  onEditFavoriteTeams = { requireAuth(PendingAuthAction.EditFavoriteTeams) },
+                  onEditFavoriteTeams = { showTeamsEditor = true },
                   onToggleFollowClub = { club ->
                     requireAuth(PendingAuthAction.ToggleFollowClub(club.id, club.name))
                   },
                   onOpenMyClubs = { activeOverlay = WicketXOverlay.MyClubs },
                   onBack = { activeOverlay = null },
+                  liveSettings = liveSettings,
+                  onToggleFollowTeam = triggerToggleFollowTeam,
+                  onToggleFollowTournament = triggerToggleFollowTournament,
                 )
               }
 
               WicketXOverlay.Settings -> {
                 SettingsScreen(
                   dashboard = dashboard,
-                  canPostNotifications = LiveScorePinNotifier.canPostNotifications(context),
+                  canPostNotifications = canPostNotif,
                   onUpdateCustomAlerts = { w, m, p -> viewModel.updateCustomAlerts(w, m, p) },
-                  onEditFavoriteTeams = { requireAuth(PendingAuthAction.EditFavoriteTeams) },
-                  onUnpinMatch = { viewModel.unpinMatch() },
+                  onEditFavoriteTeams = { showTeamsEditor = true },
+                  onUnpinMatch = {
+                    liveScorePrefs.clearAllPinnedAndStopActive(activeTrackedMatches.map { it.matchId })
+                    smartCoordinator.clearAllNotifications(context)
+                    viewModel.unpinMatch()
+                    showFeedback("Stopped all pinned live notifications")
+                  },
                   onEditAccountName = { requireAuth(PendingAuthAction.EditAccountName) },
                   onOpenUpgradePlans = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
                   onReplayOnboarding = onReplayOnboarding,
                   onRequestSignIn = { authModalMode = AuthModalMode.SIGN_IN },
                   onSignOut = {
+                    smartCoordinator.clearAllNotifications(context)
                     activeOverlay = null
                     onSignOut()
                   },
                   onBack = { activeOverlay = null },
+                  liveSettings = liveSettings,
+                  activeTrackedMatches = activeTrackedMatches,
+                  canPostPromotedLiveUpdates = canPostPromoted,
+                  onRequestNotificationPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                      openAppNotificationSettings()
+                    }
+                  },
+                  onOpenPromotedNotificationSettings = openPromotedLiveUpdateSettings,
+                  onToggleAutoLiveScore = { enabled ->
+                    liveScorePrefs.setAutoLiveScoreEnabled(enabled)
+                    if (enabled) requestNotifPermissionIfNeeded()
+                  },
+                  onToggleAutoFollowTeams = { enabled ->
+                    liveScorePrefs.setAutoFollowTeamsEnabled(enabled)
+                    if (enabled) requestNotifPermissionIfNeeded()
+                  },
+                  onToggleAutoFollowTournaments = { enabled ->
+                    liveScorePrefs.setAutoFollowTournamentsEnabled(enabled)
+                    if (enabled) requestNotifPermissionIfNeeded()
+                  },
+                  onToggleManualPin = { enabled ->
+                    liveScorePrefs.setManualPinEnabled(enabled)
+                    if (enabled) requestNotifPermissionIfNeeded()
+                  },
+                  onOpenMatchCentre = { matchId -> activeOverlay = WicketXOverlay.MatchCentre(matchId) },
+                  onStopTrackedMatch = stopOrDismissTrackedMatch,
+                  onStopAllTrackedMatches = {
+                    liveScorePrefs.clearAllPinnedAndStopActive(activeTrackedMatches.map { it.matchId })
+                    smartCoordinator.clearAllNotifications(context)
+                    viewModel.unpinMatch()
+                    showFeedback("Stopped all active live score notifications")
+                  },
+                  onOpenFollowing = { activeOverlay = WicketXOverlay.Following },
                 )
               }
 
@@ -1553,20 +1774,42 @@ private fun WicketXMainShell(
                     .padding(innerPadding),
               ) {
                 AnimatedVisibility(
-                  visible = pinnedSummary != null,
+                  visible = activeTrackedMatch != null,
                   enter = expandVertically() + fadeIn(),
                   exit = shrinkVertically() + fadeOut(),
                 ) {
-                  if (pinnedSummary != null) {
+                  if (activeTrackedMatch != null) {
+                    val currentIndex =
+                      activeTrackedMatches.indexOfFirst { it.matchId == activeTrackedMatch.matchId }.coerceAtLeast(0)
                     Box(
                       modifier = Modifier.fillMaxWidth(),
                       contentAlignment = Alignment.Center,
                     ) {
                       PinnedLiveScoreBar(
-                        summary = pinnedSummary,
-                        onOpenPinned = { openMatchOrScorer(pinnedSummary.matchId) },
-                        onUnpin = { viewModel.unpinMatch() },
+                        summary = activeTrackedMatch.summary,
+                        onOpenPinned = { openMatchOrScorer(activeTrackedMatch.matchId) },
+                        onUnpin = { stopOrDismissTrackedMatch(activeTrackedMatch.matchId) },
                         modifier = Modifier.widthIn(max = 760.dp),
+                        trackedCount = activeTrackedMatches.size,
+                        activeIndex = currentIndex,
+                        onPreviousMatch =
+                          if (activeTrackedMatches.size > 1) {
+                            {
+                              val prevIndex = (currentIndex - 1 + activeTrackedMatches.size) % activeTrackedMatches.size
+                              liveScorePrefs.selectActiveMatch(activeTrackedMatches[prevIndex].matchId)
+                            }
+                          } else {
+                            null
+                          },
+                        onNextMatch =
+                          if (activeTrackedMatches.size > 1) {
+                            {
+                              val nextIndex = (currentIndex + 1) % activeTrackedMatches.size
+                              liveScorePrefs.selectActiveMatch(activeTrackedMatches[nextIndex].matchId)
+                            }
+                          } else {
+                            null
+                          },
                       )
                     }
                   }
@@ -1580,13 +1823,13 @@ private fun WicketXMainShell(
                         selectedTeamFilter = selectedTeamFilter,
                         selectedLiveCategory = selectedLiveCategory,
                         onSelectTeamFilter = { viewModel.setTeamFilter(it) },
-                        onEditFavoriteTeams = { requireAuth(PendingAuthAction.EditFavoriteTeams) },
+                        onEditFavoriteTeams = { showTeamsEditor = true },
                         onSelectLiveCategory = { viewModel.setLiveCategory(it) },
                         onOpenMatchCentre = { match: CricketMatch ->
                           activeOverlay = WicketXOverlay.MatchCentre(match.id)
                         },
                         onToggleReminder = { matchId -> requireAuth(PendingAuthAction.ToggleReminder(matchId)) },
-                        onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                        onTogglePin = { id -> triggerPinMatch(id) },
                         onScoreClubMatch = { requireAuth(PendingAuthAction.OpenLocalScorer(null)) },
                         onOpenAllMatches = { currentTab = WicketXTab.MATCHES },
                         onOpenAllLiveMatches = { activeOverlay = WicketXOverlay.AllLiveMatches },
@@ -1603,6 +1846,7 @@ private fun WicketXMainShell(
                         },
                         onOpenAllNews = { currentTab = WicketXTab.NEWS },
                         onOpenUpgrade = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
+                        pinnedMatchIds = pinnedMatchIds,
                       )
                     }
 
@@ -1611,7 +1855,7 @@ private fun WicketXMainShell(
                         dashboard = dashboard,
                         onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
                         onToggleReminder = { matchId -> requireAuth(PendingAuthAction.ToggleReminder(matchId)) },
-                        onTogglePin = { id -> requireAuth(PendingAuthAction.TogglePinMatch(id)) },
+                        onTogglePin = { id -> triggerPinMatch(id) },
                         onOpenLocalScorer = { localId ->
                           requireAuth(PendingAuthAction.OpenLocalScorer(localId))
                         },
@@ -1621,6 +1865,7 @@ private fun WicketXMainShell(
                         onViewTournament = { tournament ->
                           activeOverlay = WicketXOverlay.TournamentDetails(tournament.id)
                         },
+                        pinnedMatchIds = pinnedMatchIds,
                       )
                     }
 
@@ -1668,6 +1913,13 @@ private fun WicketXMainShell(
                           requireAuth(PendingAuthAction.OpenLocalScorer(null, tournamentName, tournamentId))
                         },
                         onOpenMatchCentre = { match -> activeOverlay = WicketXOverlay.MatchCentre(match.id) },
+                        followedTeams = liveSettings.followedTeams,
+                        followedTournaments = liveSettings.followedTournaments,
+                        onToggleFollowTeam = triggerToggleFollowTeam,
+                        onToggleFollowTournament = triggerToggleFollowTournament,
+                        onOpenTournamentDetails = { tournament ->
+                          activeOverlay = WicketXOverlay.TournamentDetails(tournament.id)
+                        },
                       )
                     }
 
@@ -1701,7 +1953,7 @@ private fun WicketXMainShell(
                 MoreMenuOption.START_MATCH -> requireAuth(PendingAuthAction.OpenLocalScorer(null))
                 MoreMenuOption.CREATE_TOURNAMENT -> requireAuth(PendingAuthAction.CreateTournament)
                 MoreMenuOption.REGISTER_AS_CLUB -> requireAuth(PendingAuthAction.RegisterClub)
-                MoreMenuOption.FOLLOWING -> requireAuth(PendingAuthAction.OpenFollowing)
+                MoreMenuOption.FOLLOWING -> activeOverlay = WicketXOverlay.Following
                 MoreMenuOption.SETTINGS -> activeOverlay = WicketXOverlay.Settings
                 MoreMenuOption.SUPPORT -> activeOverlay = WicketXOverlay.Support
               }

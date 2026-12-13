@@ -541,6 +541,7 @@ fun MyMatchesScreen(
   onDeleteMatch: (String) -> Unit,
   onViewTournament: (TournamentRecord) -> Unit,
   onBack: () -> Unit,
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
@@ -618,7 +619,10 @@ fun MyMatchesScreen(
                 onOpenCentre = onOpenMatchCentre,
                 onToggleReminder = onToggleReminder,
                 onScoreClubMatch = { onOpenScorer(record.id) },
-                isPinned = dashboard.account.pinnedMatchId == cricketMatch.id,
+                isPinned =
+                  pinnedMatchIds.contains(cricketMatch.id) ||
+                    dashboard.account.pinnedMatchId == cricketMatch.id ||
+                    dashboard.account.pinnedMatchId == "local:${cricketMatch.id}",
                 onTogglePin = onTogglePin,
                 associatedTournament = linkedTournament,
                 onViewTournament = onViewTournament,

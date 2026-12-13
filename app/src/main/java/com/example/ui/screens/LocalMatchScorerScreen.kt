@@ -102,6 +102,7 @@ fun LocalMatchScorerScreen(
   onStartUpcomingMatch: (LocalMatchRecord) -> Unit = {},
   onAbandonMatch: (LocalMatchRecord, String) -> Unit = { _, _ -> },
   onBack: () -> Unit,
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   BackHandler(onBack = onBack)
 
@@ -191,9 +192,15 @@ fun LocalMatchScorerScreen(
             if (activeRecord != null && !showCreateForm && activeRecord.status == "live") {
               val localPinKey = "local:${activeRecord.id}"
               PinScoreButton(
-                isPinned = pinnedMatchId == localPinKey,
-                onClick = { onTogglePin(localPinKey) },
+                isPinned = pinnedMatchIds.contains(activeRecord.id) || pinnedMatchId == localPinKey || pinnedMatchId == activeRecord.id,
+                onClick = { onTogglePin(activeRecord.id) },
                 testTag = "scorer_pin_button",
+                labelOverride =
+                  if (pinnedMatchIds.contains(activeRecord.id) || pinnedMatchId == localPinKey || pinnedMatchId == activeRecord.id) {
+                    stringResource(id = R.string.pinned_to_notifications_cta)
+                  } else {
+                    stringResource(id = R.string.pin_live_score_cta)
+                  },
               )
             }
             OutlinedButton(

@@ -90,6 +90,7 @@ fun HomeScreen(
   onOpenNewsArticle: (NewsArticle) -> Unit,
   onOpenAllNews: () -> Unit,
   onOpenUpgrade: () -> Unit,
+  pinnedMatchIds: Set<String> = emptySet(),
 ) {
   val colors = WicketXThemeTokens.colors
   val allMatches =
@@ -107,34 +108,46 @@ fun HomeScreen(
   val reminders = dashboard.account.reminderMatchIds
 
   val teamFilteredMatches =
-    if (selectedTeamFilter == "All" || allMatches.isEmpty()) {
-      allMatches
-    } else {
-      val token = selectedTeamFilter.lowercase()
-      allMatches.filter { m ->
-        m.teamA.name.lowercase().contains(token) ||
-          m.teamB.name.lowercase().contains(token) ||
-          m.teamA.code.lowercase() == token ||
-          m.teamB.code.lowercase() == token ||
-          m.title.lowercase().contains(token)
-      }.ifEmpty { allMatches }
+    remember(allMatches, selectedTeamFilter) {
+      if (selectedTeamFilter == "All" || allMatches.isEmpty()) {
+        allMatches
+      } else {
+        val token = selectedTeamFilter.lowercase()
+        allMatches.filter { m ->
+          m.teamA.name.lowercase().contains(token) ||
+            m.teamB.name.lowercase().contains(token) ||
+            m.teamA.code.lowercase() == token ||
+            m.teamB.code.lowercase() == token ||
+            m.title.lowercase().contains(token)
+        }.ifEmpty { allMatches }
+      }
     }
 
   val featuredMatch =
-    teamFilteredMatches.firstOrNull { it.featured }
-      ?: teamFilteredMatches.firstOrNull { it.status == MatchStatus.LIVE }
-      ?: teamFilteredMatches.firstOrNull()
+    remember(teamFilteredMatches) {
+      teamFilteredMatches.firstOrNull { it.featured }
+        ?: teamFilteredMatches.firstOrNull { it.status == MatchStatus.LIVE }
+        ?: teamFilteredMatches.firstOrNull()
+    }
 
   val liveMatches =
-    teamFilteredMatches.filter { m ->
-      m.status == MatchStatus.LIVE &&
-        (selectedLiveCategory == MatchCategory.ALL || m.categories.contains(selectedLiveCategory))
+    remember(teamFilteredMatches, selectedLiveCategory) {
+      teamFilteredMatches.filter { m ->
+        m.status == MatchStatus.LIVE &&
+          (selectedLiveCategory == MatchCategory.ALL || m.categories.contains(selectedLiveCategory))
+      }
     }
   val totalLiveCount = remember(allMatches) { allMatches.count { it.status == MatchStatus.LIVE } }
   val previewLiveMatches = remember(liveMatches) { liveMatches.take(3) }
 
-  val upcomingMatches = teamFilteredMatches.filter { it.status == MatchStatus.UPCOMING }
-  val recentMatches = teamFilteredMatches.filter { it.status == MatchStatus.COMPLETED }
+  val upcomingMatches =
+    remember(teamFilteredMatches) {
+      teamFilteredMatches.filter { it.status == MatchStatus.UPCOMING }
+    }
+  val recentMatches =
+    remember(teamFilteredMatches) {
+      teamFilteredMatches.filter { it.status == MatchStatus.COMPLETED }
+    }
   val isAdFree = dashboard.hasFeature(EntitlementFeature.AD_FREE)
 
   Box(
@@ -248,7 +261,8 @@ fun HomeScreen(
           if (featuredMatch != null) {
             FeaturedLiveMatchCard(
               match = featuredMatch,
-              isPinned = dashboard.account.pinnedMatchId == featuredMatch.id ||
+              isPinned = pinnedMatchIds.contains(featuredMatch.id) ||
+                dashboard.account.pinnedMatchId == featuredMatch.id ||
                 dashboard.account.pinnedMatchId == "local:${featuredMatch.id}",
               onTogglePin = { onTogglePin(featuredMatch.id) },
               onOpenCentre = { onOpenMatchCentre(featuredMatch) },
@@ -541,7 +555,8 @@ fun HomeScreen(
                   onOpenCentre = onOpenMatchCentre,
                   onToggleReminder = onToggleReminder,
                   onScoreClubMatch = onScoreClubMatch,
-                  isPinned = dashboard.account.pinnedMatchId == match.id ||
+                  isPinned = pinnedMatchIds.contains(match.id) ||
+                    dashboard.account.pinnedMatchId == match.id ||
                     dashboard.account.pinnedMatchId == "local:${match.id}",
                   onTogglePin = onTogglePin,
                   associatedTournament = tournamentByMatchId[match.id],
