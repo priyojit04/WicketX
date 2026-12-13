@@ -90,11 +90,11 @@
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_get_started">Get Started</string>
-    <string name="onboarding_slide1_title">Live Cricket, Live Action</string>
-    <string name="onboarding_slide1_desc">Experience every ball, every run, and every wicket with live cricket scoring.</string>
-    <string name="onboarding_slide2_title">Your Tournament, Your Rules</string>
-    <string name="onboarding_slide2_desc">Create tournaments, manage teams, organize matches, and bring your cricket community together.</string>
-    <string name="onboarding_slide3_title">Every Player Has a Story</string>
-    <string name="onboarding_slide3_desc">Track player performances, explore statistics, and build your cricket legacy.</string>
+    <string name="onboarding_slide1_title">Welcome to WicketX</string>
+    <string name="onboarding_slide1_desc">Your ultimate cricket companion. Experience the excitement of cricket, all in one place.</string>
+    <string name="onboarding_slide2_title">Every Match. Every Moment.</string>
+    <string name="onboarding_slide2_desc">Follow live matches, explore tournaments, discover teams, and stay connected with every moment of the game.</string>
+    <string name="onboarding_slide3_title">Cricket. Beyond The Game.</string>
+    <string name="onboarding_slide3_desc">From tournament management to player performances and detailed statistics, everything cricket lives here.</string>
     <string name="replay_onboarding_cta">Replay Welcome &amp; Onboarding</string>
 </resources>

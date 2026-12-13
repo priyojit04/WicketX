@@ -30,6 +30,6 @@ class OnboardingPreferences(
 
   companion object {
     const val PREFS_NAME = "wicketx_onboarding_prefs"
-    const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
+    const val KEY_ONBOARDING_COMPLETED = "onboarding_v3_completed"
   }
 }
