@@ -118,11 +118,12 @@ test("UserAccount: owner create, partial update, role escalation prevention, and
     })
   );
 
-  // Valid create matching Kotlin UserAccount payload (no @DocumentId field)
+  // Valid create matching Kotlin UserAccount payload (no @DocumentId field), including phoneNumber
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      email: "alice@example.com",
+      email: "",
+      phoneNumber: "+919876543210",
       fullName: "Alice",
       role: "user",
       activePlanId: "free",

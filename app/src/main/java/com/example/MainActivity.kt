@@ -147,7 +147,7 @@ enum class WicketXTab(
 
 sealed interface WicketXOverlay {
   data class MatchCentre(val matchId: String) : WicketXOverlay
-  data class LocalScorer(val matchId: String?) : WicketXOverlay
+  data class LocalScorer(val matchId: String?, val tournamentName: String? = null) : WicketXOverlay
   data object SubscriptionPlans : WicketXOverlay
   data object Search : WicketXOverlay
   data class NewsReader(val articleId: String) : WicketXOverlay
@@ -469,19 +469,28 @@ private fun WicketXMainShell(
                 LocalMatchScorerScreen(
                   localMatches = dashboard.localMatches,
                   initialMatchId = overlay.matchId,
+                  initialTournamentName = overlay.tournamentName,
                   pinnedMatchId = dashboard.account.pinnedMatchId,
+                  userPlayerProfile = dashboard.playerProfile,
                   isBusy = isActionBusy,
                   onTogglePin = handleTogglePin,
-                  onCreateMatch = { title, venue, overs, teamA, teamB ->
+                  onLookupPlayerById = { rawId, cb -> viewModel.lookupPlayerByUniqueId(rawId, cb) },
+                  onCreateMatch = { title, tournamentName, venue, overs, teamA, teamB, rosterPlayers ->
                     viewModel.createLocalClubMatch(
                       title = title,
+                      tournamentName = tournamentName,
                       venue = venue,
                       overs = overs,
                       teamA = teamA,
                       teamB = teamB,
+                      rosterPlayers = rosterPlayers,
                     )
                   },
-                  onRecordBall = { record, token -> viewModel.recordLocalBall(record, token) },
+                  onAddPlayerSlot = { record, slot -> viewModel.addPlayerSlotToMatch(record, slot) },
+                  onRemovePlayerSlot = { record, slotId -> viewModel.removePlayerSlotFromMatch(record, slotId) },
+                  onRecordBall = { record, token, strikerSlotId, bowlerSlotId ->
+                    viewModel.recordLocalBall(record, token, strikerSlotId, bowlerSlotId)
+                  },
                   onSwitchInnings = { record -> viewModel.switchToSecondInnings(record) },
                   onFinishMatch = { record -> viewModel.finishLocalMatch(record) },
                   onBack = { activeOverlay = null },
@@ -692,7 +701,12 @@ private fun WicketXMainShell(
                     }
 
                     WicketXTab.SERIES -> {
-                      SeriesTabScreen(initialSeriesId = selectedSeriesId)
+                      SeriesTabScreen(
+                        initialSeriesId = selectedSeriesId,
+                        onPlayTournamentMatch = { tournamentName ->
+                          activeOverlay = WicketXOverlay.LocalScorer(null, tournamentName)
+                        },
+                      )
                     }
 
                     WicketXTab.NEWS -> {
@@ -724,6 +738,9 @@ private fun WicketXMainShell(
                           )
                         },
                         onAdminRevokeFree = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = false) },
+                        onLookupPlayerById = { rawId, cb -> viewModel.lookupPlayerByUniqueId(rawId, cb) },
+                        onCreateTeammatePlayerId = { name, role -> viewModel.createTeammatePlayerId(name, role) },
+                        onUpdatePlayerRole = { uniqueId, role -> viewModel.updateOwnPlayerRole(uniqueId, role) },
                         onSignOut = onSignOut,
                       )
                     }

@@ -12,6 +12,7 @@ data class UserAccount(
   @DocumentId val id: String = "",
   val userId: String = "",
   val email: String = "",
+  val phoneNumber: String = "",
   val fullName: String = "",
   val role: String = "user",
   val activePlanId: String = "free",

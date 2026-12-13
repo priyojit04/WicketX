@@ -131,7 +131,10 @@ class WicketXViewModel(
         account ?: UserAccount(
           userId = currentUserId,
           email = currentUser?.email ?: "",
-          fullName = currentUser?.displayName ?: "Cricket Fan",
+          phoneNumber = currentUser?.phoneNumber ?: "",
+          fullName = currentUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: currentUser?.phoneNumber?.takeLast(4)?.let { "Player $it" }
+            ?: "Cricket Fan",
         )
       val summary = WicketXRepository.resolveStatusSummary(resolvedAccount, subs)
       val dashboard: UiState<WicketXUserDashboard> =

@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.data.auth.PendingAuthProfile
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchPlayerSlot
@@ -38,7 +39,7 @@ class WicketXRepository(
 ) {
   private fun requireUserId(): String =
     auth.currentUser?.uid
-      ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+      ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
 
   fun observeUserAccount(uid: String): Flow<UserAccount?> {
     val docRef = db.collection("users").document(uid)
@@ -153,7 +154,10 @@ class WicketXRepository(
     return try {
       val docRef = db.collection("users").document(user.uid)
       val existing = docRef.get().await()
-      val safeName = (user.displayName?.takeIf { it.isNotBlank() } ?: "Cricket Fan").take(80)
+      val safePhone = (user.phoneNumber ?: "").take(32)
+      val fallbackName =
+        if (safePhone.isNotBlank()) "Player ${safePhone.takeLast(4)}" else "Cricket Fan"
+      val safeName = (user.displayName?.takeIf { it.isNotBlank() } ?: fallbackName).take(80)
       val safeEmail = (user.email ?: "").take(255)
 
       val resolvedPlayerId =
@@ -163,6 +167,7 @@ class WicketXRepository(
             mapOf(
               "userId" to user.uid,
               "email" to safeEmail,
+              "phoneNumber" to safePhone,
               "fullName" to safeName,
               "role" to "user",
               "activePlanId" to SubscriptionPlanId.FREE.wireId,
@@ -200,12 +205,15 @@ class WicketXRepository(
       if (!playerSnap.exists()) {
         val accountName =
           existing.getString("fullName")?.takeIf { it.isNotBlank() }?.take(80) ?: safeName
+        val validRoles = listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper")
+        val initialRole =
+          PendingAuthProfile.preferredRole.takeIf { it in validRoles } ?: "All-Rounder"
         playerDocRef.set(
           mapOf(
             "playerUniqueId" to resolvedPlayerId,
             "ownerUserId" to user.uid,
             "displayName" to accountName,
-            "roleLabel" to "All-Rounder",
+            "roleLabel" to initialRole,
             "matchesPlayed" to 0L,
             "totalRuns" to 0L,
             "totalBalls" to 0L,

@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,9 +25,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -33,6 +39,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,13 +58,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.PaymentTransaction
+import com.example.data.model.PlayerIdCodec
+import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.SubscriptionCatalog
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.model.SubscriptionPlanSpec
@@ -74,6 +87,7 @@ private fun formatEpochDate(ms: Long): String {
   return SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(ms))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileTabScreen(
   dashboard: WicketXUserDashboard,
@@ -87,12 +101,86 @@ fun ProfileTabScreen(
   onAdminExtendDays: (Int) -> Unit,
   onAdminGrantPremium: () -> Unit,
   onAdminRevokeFree: () -> Unit,
+  onLookupPlayerById: (String, (Result<PlayerProfileRecord?>) -> Unit) -> Unit = { _, cb -> cb(Result.success(null)) },
+  onCreateTeammatePlayerId: (String, String) -> Unit = { _, _ -> },
+  onUpdatePlayerRole: (String, String) -> Unit = { _, _ -> },
   onSignOut: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
+  val clipboardManager = LocalClipboardManager.current
   val summary = dashboard.statusSummary
   val hasPro = dashboard.hasFeature(EntitlementFeature.CUSTOM_ALERTS)
   val hasPrioritySupport = dashboard.hasFeature(EntitlementFeature.PRIORITY_SUPPORT)
+
+  var copiedId by remember { mutableStateOf<String?>(null) }
+  var lookupQuery by remember { mutableStateOf("") }
+  var lookupResult by remember { mutableStateOf<PlayerProfileRecord?>(null) }
+  var lookupMessage by remember { mutableStateOf<String?>(null) }
+  var showCreateTeammateDialog by remember { mutableStateOf(false) }
+
+  if (showCreateTeammateDialog) {
+    var teammateName by remember { mutableStateOf("") }
+    var teammateRole by remember { mutableStateOf("All-Rounder") }
+    AlertDialog(
+      onDismissRequest = { showCreateTeammateDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Create Teammate Player ID", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Generate a cloud-synced Player Unique ID so your teammate's tournament stats save automatically.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+          )
+          OutlinedTextField(
+            value = teammateName,
+            onValueChange = { teammateName = it },
+            label = { Text("Player Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("teammate_name_input"),
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper").forEach { roleOption ->
+              val selected = teammateRole == roleOption
+              FilterChip(
+                selected = selected,
+                onClick = { teammateRole = roleOption },
+                label = { Text(roleOption) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.neonGreen,
+                    selectedLabelColor = colors.onNeonGreen,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (teammateName.isNotBlank()) {
+              onCreateTeammatePlayerId(teammateName.trim(), teammateRole)
+              showCreateTeammateDialog = false
+            }
+          },
+          enabled = teammateName.isNotBlank() && !isBusy,
+          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_create_teammate_id_button"),
+        ) {
+          Text("Create ID")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCreateTeammateDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
 
   Box(
     modifier = Modifier.fillMaxSize(),
@@ -145,6 +233,13 @@ fun ProfileTabScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
               )
+              if (dashboard.account.phoneNumber.isNotBlank()) {
+                Text(
+                  text = dashboard.account.phoneNumber,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.neonGreen,
+                )
+              }
               if (dashboard.account.email.isNotBlank()) {
                 Text(
                   text = dashboard.account.email,
@@ -168,6 +263,301 @@ fun ProfileTabScreen(
               )
               Spacer(Modifier.width(6.dp))
               Text("Sign out", color = MaterialTheme.colorScheme.onSurface)
+            }
+          }
+        }
+      }
+
+      // Player Unique ID & Career Tournament Stats Card
+      item {
+        val ownProfile = dashboard.playerProfile
+        val ownUniqueId =
+          ownProfile?.playerUniqueId?.takeIf { it.isNotBlank() }
+            ?: dashboard.account.playerUniqueId
+        val activeRole = ownProfile?.roleLabel ?: "All-Rounder"
+
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag("profile_player_unique_id_card"),
+          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.65f)),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.Badge, contentDescription = null, tint = colors.neonGreen)
+                Text(
+                  text = stringResource(id = R.string.player_unique_id_title),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              if (ownUniqueId.isNotBlank()) {
+                OutlinedButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(ownUniqueId))
+                    copiedId = ownUniqueId
+                  },
+                  border = BorderStroke(1.dp, colors.neonGreen),
+                  modifier = Modifier.testTag("copy_player_id_button"),
+                ) {
+                  Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(15.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = if (copiedId == ownUniqueId) "Copied" else stringResource(id = R.string.copy_player_id),
+                    color = colors.neonGreen,
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
+              }
+            }
+
+            Surface(
+              color = colors.pitchBlack,
+              border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
+              shape = MaterialTheme.shapes.medium,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = ownUniqueId.ifBlank { "Generating ID..." },
+                  style = WicketXScoreTypography.ScoreLg.copy(fontFamily = FontFamily.Monospace),
+                  color = colors.neonGreen,
+                )
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                  Text(
+                    text = activeRole.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+            }
+
+            Text(
+              text = stringResource(id = R.string.player_id_sync_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+
+            if (ownUniqueId.isNotBlank()) {
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper").forEach { roleOption ->
+                  val selected = activeRole == roleOption
+                  FilterChip(
+                    selected = selected,
+                    onClick = { onUpdatePlayerRole(ownUniqueId, roleOption) },
+                    label = { Text(roleOption, style = MaterialTheme.typography.labelMedium) },
+                    colors =
+                      FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = colors.neonGreen,
+                        selectedLabelColor = colors.onNeonGreen,
+                        containerColor = colors.pitchBlack,
+                        labelColor = colors.onSurfaceVariant,
+                      ),
+                  )
+                }
+              }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            PlayerStatsSummaryGrid(profile = ownProfile)
+          }
+        }
+      }
+
+      // Lookup Player by Unique ID Card
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = stringResource(id = R.string.lookup_player_id_title),
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              OutlinedTextField(
+                value = lookupQuery,
+                onValueChange = { lookupQuery = it.uppercase() },
+                label = { Text("Enter ID (e.g. WX-XXXXXX)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("profile_lookup_player_input"),
+              )
+              Button(
+                onClick = {
+                  val normalized = PlayerIdCodec.normalize(lookupQuery)
+                  lookupMessage = null
+                  onLookupPlayerById(normalized) { res ->
+                    res.fold(
+                      onSuccess = { found ->
+                        lookupResult = found
+                        if (found == null) {
+                          lookupMessage = "No player profile found for ID $normalized"
+                        }
+                      },
+                      onFailure = { err ->
+                        lookupResult = null
+                        lookupMessage = err.localizedMessage ?: "Lookup failed"
+                      },
+                    )
+                  }
+                },
+                enabled = !isBusy && lookupQuery.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                modifier = Modifier.height(52.dp).testTag("profile_lookup_player_button"),
+              ) {
+                Icon(Icons.Filled.Search, contentDescription = "Lookup player")
+              }
+            }
+
+            if (lookupMessage != null) {
+              Text(
+                text = lookupMessage ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.warning,
+              )
+            }
+
+            val found = lookupResult
+            if (found != null) {
+              Surface(
+                color = colors.surfaceContainer,
+                border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.4f)),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column {
+                      Text(found.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                      Text("${found.playerUniqueId} · ${found.roleLabel}", style = MaterialTheme.typography.labelLarge, color = colors.neonGreen)
+                    }
+                  }
+                  PlayerStatsSummaryGrid(profile = found)
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Managed / Teammate Player Unique IDs Card
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Squad Player IDs (${dashboard.managedPlayerProfiles.size})",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Create Unique IDs for teammates so their tournament stats stay saved.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                )
+              }
+              OutlinedButton(
+                onClick = { showCreateTeammateDialog = true },
+                border = BorderStroke(1.dp, colors.neonGreen),
+                modifier = Modifier.testTag("create_teammate_id_button"),
+              ) {
+                Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("New ID", color = colors.neonGreen)
+              }
+            }
+
+            dashboard.managedPlayerProfiles.forEach { teammate ->
+              Surface(
+                color = colors.surfaceContainer,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(teammate.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                      text = "${teammate.playerUniqueId} · ${teammate.roleLabel}",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = colors.neonGreen,
+                    )
+                    Text(
+                      text = "${teammate.matchesPlayed}M · ${teammate.totalRuns}R · ${teammate.wickets}W",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                  }
+                  IconButton(
+                    onClick = {
+                      clipboardManager.setText(AnnotatedString(teammate.playerUniqueId))
+                      copiedId = teammate.playerUniqueId
+                    },
+                  ) {
+                    Icon(
+                      imageVector = if (copiedId == teammate.playerUniqueId) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                      contentDescription = "Copy teammate Player ID",
+                      tint = colors.neonGreen,
+                    )
+                  }
+                }
+              }
             }
           }
         }
@@ -517,6 +907,59 @@ fun ProfileTabScreen(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun PlayerStatsSummaryGrid(profile: PlayerProfileRecord?) {
+  val colors = WicketXThemeTokens.colors
+  val matches = profile?.matchesPlayed ?: 0L
+  val runs = profile?.totalRuns ?: 0L
+  val highScore = profile?.highScore ?: 0L
+  val fours = profile?.fours ?: 0L
+  val sixes = profile?.sixes ?: 0L
+  val wickets = profile?.wickets ?: 0L
+  val avg = profile?.averageDisplay() ?: "0.0"
+  val sr = profile?.strikeRateDisplay() ?: "0.0"
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      ProfileStatMetric(label = "Matches", value = "$matches", modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "Runs", value = "$runs", highlight = true, modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "High", value = "$highScore", modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "Wickets", value = "$wickets", modifier = Modifier.weight(1f))
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      ProfileStatMetric(label = "Average", value = avg, modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "Strike Rate", value = sr, modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "4s / 6s", value = "$fours / $sixes", modifier = Modifier.weight(1f))
+      Spacer(modifier = Modifier.weight(1f))
+    }
+    if (!profile?.lastTournamentName.isNullOrBlank()) {
+      Text(
+        text = "Last Tournament: ${profile?.lastTournamentName}",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.neonGreen,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ProfileStatMetric(
+  label: String,
+  value: String,
+  highlight: Boolean = false,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Column(modifier = modifier) {
+    Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    Text(
+      text = value,
+      style = WicketXScoreTypography.ScoreMd,
+      color = if (highlight) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+    )
   }
 }
 
