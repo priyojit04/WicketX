@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -68,15 +69,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.auth.AuthErrorDetail
 import com.example.data.auth.PendingAuthProfile
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.ui.theme.WicketXThemeTokens
@@ -109,7 +113,9 @@ fun AuthScreen(
   var selectedRole by rememberSaveable { mutableStateOf("All-Rounder") }
 
   var isLoading by remember { mutableStateOf(false) }
-  var errorMessage by remember(initialErrorMessage) { mutableStateOf(initialErrorMessage) }
+  var errorDetail by remember(initialErrorMessage) {
+    mutableStateOf(initialErrorMessage?.let { AuthErrorDetail(message = it) })
+  }
 
   LaunchedEffect(Unit) {
     if (Firebase.auth.currentUser != null) {
@@ -122,7 +128,7 @@ fun AuthScreen(
       if (skipWelcome && onDismissToGuest != null) {
         onDismissToGuest()
       } else {
-        errorMessage = null
+        errorDetail = null
         flowStep = AuthFlowStep.WELCOME
       }
     }
@@ -171,12 +177,12 @@ fun AuthScreen(
           AuthFlowStep.WELCOME -> {
             WelcomeStepContent(
               onGetStartedSignUp = {
-                errorMessage = null
+                errorDetail = null
                 isSignUpMode = true
                 flowStep = AuthFlowStep.LOGIN_OR_SIGNUP
               },
               onLogin = {
-                errorMessage = null
+                errorDetail = null
                 isSignUpMode = false
                 flowStep = AuthFlowStep.LOGIN_OR_SIGNUP
               },
@@ -191,13 +197,13 @@ fun AuthScreen(
               onDismissToGuest = onDismissToGuest,
               onToggleMode = { signUp ->
                 isSignUpMode = signUp
-                errorMessage = null
+                errorDetail = null
               },
               onBackToWelcome = {
                 if (skipWelcome && onDismissToGuest != null) {
                   onDismissToGuest()
                 } else {
-                  errorMessage = null
+                  errorDetail = null
                   flowStep = AuthFlowStep.WELCOME
                 }
               },
@@ -207,10 +213,10 @@ fun AuthScreen(
                 PendingAuthProfile.preferredRole = it
               },
               isLoading = isLoading,
-              errorMessage = errorMessage,
-              onDismissError = { errorMessage = null },
+              errorDetail = errorDetail,
+              onDismissError = { errorDetail = null },
               onGoogleSignIn = {
-                errorMessage = null
+                errorDetail = null
                 PendingAuthProfile.preferredRole = if (isSignUpMode) selectedRole else "All-Rounder"
                 isLoading = true
                 onGoogleSignInClicked(
@@ -220,14 +226,14 @@ fun AuthScreen(
                     isLoading = false
                     onAuthSuccess()
                   },
-                  onAuthError = { msg ->
+                  onAuthError = { detail ->
                     isLoading = false
-                    errorMessage = msg
+                    errorDetail = detail
                   },
                   scope = scope,
-                  onAuthCancelled = { msg ->
+                  onAuthCancelled = { detail ->
                     isLoading = false
-                    errorMessage = msg
+                    errorDetail = detail
                   },
                 )
               },
@@ -420,11 +426,13 @@ private fun LoginOrSignUpStepContent(
   selectedRole: String,
   onSelectRole: (String) -> Unit,
   isLoading: Boolean,
-  errorMessage: String?,
+  errorDetail: AuthErrorDetail?,
   onDismissError: () -> Unit,
   onGoogleSignIn: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
+  val clipboardManager = LocalClipboardManager.current
+  var shaCopied by remember(errorDetail?.copyableSha1) { mutableStateOf(false) }
   Column(
     modifier =
       Modifier
@@ -585,40 +593,81 @@ private fun LoginOrSignUpStepContent(
           }
         }
 
-        if (errorMessage != null) {
+        if (errorDetail != null) {
           Card(
             modifier = Modifier.fillMaxWidth().testTag("auth_error_banner"),
             colors = CardDefaults.cardColors(containerColor = colors.error.copy(alpha = 0.18f)),
             border = BorderStroke(1.dp, colors.error),
             shape = MaterialTheme.shapes.medium,
           ) {
-            Row(
+            Column(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalAlignment = Alignment.Top,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Icon(
-                imageVector = Icons.Filled.ErrorOutline,
-                contentDescription = null,
-                tint = colors.error,
-                modifier = Modifier.size(18.dp).padding(top = 2.dp),
-              )
-              Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-              )
-              IconButton(
-                onClick = onDismissError,
-                modifier = Modifier.size(28.dp).testTag("auth_error_dismiss_button"),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Icon(
-                  imageVector = Icons.Filled.Close,
-                  contentDescription = "Dismiss error",
-                  tint = colors.onSurfaceVariant,
-                  modifier = Modifier.size(16.dp),
+                  imageVector = Icons.Filled.ErrorOutline,
+                  contentDescription = null,
+                  tint = colors.error,
+                  modifier = Modifier.size(18.dp).padding(top = 2.dp),
                 )
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Text(
+                    text = errorDetail.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  if (!errorDetail.technicalDetail.isNullOrBlank()) {
+                    Text(
+                      text = errorDetail.technicalDetail,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                  }
+                }
+                IconButton(
+                  onClick = onDismissError,
+                  modifier = Modifier.size(28.dp).testTag("auth_error_dismiss_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Dismiss error",
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+              val sha1 = errorDetail.copyableSha1
+              if (!sha1.isNullOrBlank()) {
+                OutlinedButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(sha1))
+                    shaCopied = true
+                  },
+                  border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.7f)),
+                  shape = MaterialTheme.shapes.small,
+                  modifier = Modifier.fillMaxWidth().height(40.dp).testTag("copy_sha1_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.ContentCopy,
+                    contentDescription = null,
+                    tint = colors.neonGreen,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = if (shaCopied) "SHA-1 Copied to Clipboard" else "Copy Installed APK SHA-1",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.neonGreen,
+                  )
+                }
               }
             }
           }

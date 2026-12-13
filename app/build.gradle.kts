@@ -2,14 +2,15 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 import groovy.json.JsonSlurper
 
 val semverRegex = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$""")
-val packageJsonFile = rootProject.file("package.json")
+val packageJsonTextProvider =
+  providers.fileContents(rootProject.layout.projectDirectory.file("package.json")).asText
 val appVersionFromPackageJson: String =
   run {
-    if (!packageJsonFile.exists()) {
-      throw GradleException("Missing package.json at ${packageJsonFile.absolutePath}")
-    }
+    val rawText =
+      packageJsonTextProvider.orNull
+        ?: throw GradleException("Missing package.json at ${rootProject.file("package.json").absolutePath}")
     @Suppress("UNCHECKED_CAST")
-    val parsed = JsonSlurper().parse(packageJsonFile) as? Map<String, Any?>
+    val parsed = JsonSlurper().parseText(rawText) as? Map<String, Any?>
     val version = parsed?.get("version")?.toString()?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
     if (!semverRegex.matches(version)) {
       throw GradleException("Invalid semantic version '$version' in package.json")

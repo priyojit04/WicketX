@@ -12,6 +12,7 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.auth.PendingAuthProfile
 import com.example.data.auth.classifyGoogleAuthError
+import com.example.data.auth.classifyGoogleAuthErrorDetail
 import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.WicketXTheme
 import com.google.android.gms.common.api.ApiException
@@ -19,6 +20,7 @@ import com.google.android.gms.common.api.Status
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -51,11 +53,20 @@ class AuthFlowTest {
     val cancelMsg = classifyGoogleAuthError(GetCredentialCancellationException("activity is cancelled by the user."))
     assertTrue(cancelMsg.contains("cancelled", ignoreCase = true))
 
-    val devErrorMsg = classifyGoogleAuthError(ApiException(Status(10, "DEVELOPER_ERROR")))
-    assertTrue(devErrorMsg.contains("SHA-1", ignoreCase = true))
+    val devErrorDetail =
+      classifyGoogleAuthErrorDetail(
+        ApiException(Status(10, "DEVELOPER_ERROR")),
+        installedSha1 = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD",
+      )
+    assertTrue(devErrorDetail.message.contains("AA:BB:CC:DD"))
+    assertEquals("AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD", devErrorDetail.copyableSha1)
 
     val code28444Msg = classifyGoogleAuthError(RuntimeException("[28444] Developer console is not set up correctly."))
     assertTrue(code28444Msg.contains("SHA-1", ignoreCase = true))
+
+    val reauthDetail = classifyGoogleAuthErrorDetail(RuntimeException("[16] Account reauth failed."))
+    assertTrue(reauthDetail.message.contains("re-authentication", ignoreCase = true))
+    assertNull(reauthDetail.copyableSha1)
 
     val providerMissingMsg = classifyGoogleAuthError(GetCredentialProviderConfigurationException("Provider missing"))
     assertTrue(providerMissingMsg.contains("Google Play Services", ignoreCase = true))

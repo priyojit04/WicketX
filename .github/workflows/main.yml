@@ -136,22 +136,32 @@ jobs:
             HAS_RELEASE_SECRETS=true
           fi
 
-          if [ "$VARIANT" = "release" ] || { [ "$VARIANT" = "auto" ] && [ "$HAS_RELEASE_SECRETS" = "true" ]; }; then
+          if [ "$VARIANT" = "release" ]; then
             if [ "$HAS_RELEASE_SECRETS" != "true" ]; then
               echo "Error: RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets are required for a release build."
               exit 1
             fi
             echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
             export KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
+            REL_SHA1=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | awk -F': ' '/SHA1:/{print $2; exit}')
             ./gradlew :app:assembleRelease $GRADLE_VERSION_PROP
             cp app/build/outputs/apk/release/app-release.apk release-apks/WicketX-release.apk
-            echo "apk_path=release-apks/WicketX-release.apk" >> "$GITHUB_OUTPUT"
-            echo "variant_note=Signed Release APK (ensure its SHA-1 is added in Firebase Console for Google Sign-In)" >> "$GITHUB_OUTPUT"
+            echo "apk_path=release-apks/*.apk" >> "$GITHUB_OUTPUT"
+            echo "variant_note=Signed Release APK (SHA-1: ${REL_SHA1:-unknown} — must be added in Firebase Console for Google Sign-In)" >> "$GITHUB_OUTPUT"
+          elif [ "$VARIANT" = "auto" ] && [ "$HAS_RELEASE_SECRETS" = "true" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
+            REL_SHA1=$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | awk -F': ' '/SHA1:/{print $2; exit}')
+            ./gradlew :app:assembleRelease :app:assembleDebug $GRADLE_VERSION_PROP
+            cp app/build/outputs/apk/release/app-release.apk release-apks/WicketX-release.apk
+            cp app/build/outputs/apk/debug/app-debug.apk release-apks/WicketX-debug.apk
+            echo "apk_path=release-apks/*.apk" >> "$GITHUB_OUTPUT"
+            echo "variant_note=Includes WicketX-debug.apk (Google Sign-In pre-configured) & WicketX-release.apk (add Release SHA-1 ${REL_SHA1:-unknown} in Firebase Console)" >> "$GITHUB_OUTPUT"
           else
             ./gradlew :app:assembleDebug $GRADLE_VERSION_PROP
             cp app/build/outputs/apk/debug/app-debug.apk release-apks/WicketX-debug.apk
-            echo "apk_path=release-apks/WicketX-debug.apk" >> "$GITHUB_OUTPUT"
-            echo "variant_note=Installable Debug APK" >> "$GITHUB_OUTPUT"
+            echo "apk_path=release-apks/*.apk" >> "$GITHUB_OUTPUT"
+            echo "variant_note=Installable Debug APK (Google Sign-In pre-configured)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload APK workflow artifact
@@ -169,5 +179,6 @@ jobs:
             Automated WicketX Android APK build.
             - Version: ${{ steps.resolve_tag.outputs.tag }}
             - Variant: ${{ steps.build_apk.outputs.variant_note }}
+            - Google Sign-In Note: Use `WicketX-debug.apk` for instant Google Sign-In/Sign-Up, or add your release SHA-1 in Firebase Console (`gen-lang-client-0769228953`).
             - Subscription Mode: Demo Mode (no real money charged)
           files: release-apks/*.apk
