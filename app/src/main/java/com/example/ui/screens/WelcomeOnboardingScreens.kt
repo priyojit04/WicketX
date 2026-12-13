@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.content.Context
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -31,12 +30,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -56,8 +58,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoGraph
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,10 +87,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -95,8 +106,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,7 +137,7 @@ private data class OnboardingSlideSpec(
   val eyebrow: String,
   @StringRes val titleRes: Int,
   @StringRes val descriptionRes: Int,
-  @DrawableRes val imageRes: Int,
+  @StringRes val ctaLabelRes: Int,
   val icon: ImageVector,
 )
 
@@ -157,27 +170,27 @@ private val WicketXOnboardingSlides =
   listOf(
     OnboardingSlideSpec(
       stepCode = "01",
-      eyebrow = "WICKETX",
+      eyebrow = "CRICKET COMPANION",
       titleRes = R.string.onboarding_slide1_title,
       descriptionRes = R.string.onboarding_slide1_desc,
-      imageRes = R.drawable.img_onboarding_live_stadium_1797154286662,
+      ctaLabelRes = R.string.onboarding_get_started,
       icon = Icons.Filled.SportsCricket,
     ),
     OnboardingSlideSpec(
       stepCode = "02",
-      eyebrow = "LIVE CRICKET",
+      eyebrow = "SMART ANALYTICS",
       titleRes = R.string.onboarding_slide2_title,
       descriptionRes = R.string.onboarding_slide2_desc,
-      imageRes = R.drawable.img_onboarding_tournament_1797154286898,
-      icon = Icons.Filled.SportsCricket,
+      ctaLabelRes = R.string.onboarding_next,
+      icon = Icons.Filled.Insights,
     ),
     OnboardingSlideSpec(
       stepCode = "03",
-      eyebrow = "CRICKET UNIVERSE",
+      eyebrow = "WICKETX COMMUNITY",
       titleRes = R.string.onboarding_slide3_title,
       descriptionRes = R.string.onboarding_slide3_desc,
-      imageRes = R.drawable.img_onboarding_player_analytics_1797154288024,
-      icon = Icons.Filled.EmojiEvents,
+      ctaLabelRes = R.string.onboarding_lets_go,
+      icon = Icons.Filled.Groups,
     ),
   )
 
@@ -262,7 +275,6 @@ fun WelcomeShowcaseScreen(
   val colors = WicketXThemeTokens.colors
   val density = LocalDensity.current.density
 
-  // Step 1: Soft dark stadium silhouette -> Step 2-6 choreographed animatables
   val floodlightIntensity = remember { Animatable(if (reducedMotion) 1f else 0.12f) }
   val turfReveal = remember { Animatable(if (reducedMotion) 1f else 0.12f) }
   val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.72f) }
@@ -280,7 +292,6 @@ fun WelcomeShowcaseScreen(
   val taglineAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
   val taglineTranslateY = remember { Animatable(if (reducedMotion) 0f else 24f) }
 
-  // Continuous subtle atmospheric motion (disabled automatically when reducedMotion is enabled)
   val ambientPulse: Float
   val particleClock: Float
   if (reducedMotion) {
@@ -319,10 +330,8 @@ fun WelcomeShowcaseScreen(
       return@LaunchedEffect
     }
 
-    // 1. Brief dramatic beat as stadium floodlights power up
     delay(140L)
 
-    // 2. Floodlights & turf glow gradually ignite
     launch {
       floodlightIntensity.animateTo(
         targetValue = 1f,
@@ -337,7 +346,6 @@ fun WelcomeShowcaseScreen(
       )
     }
 
-    // 3-4. Reveal existing WicketX logo with smooth 3D scale-up and green glow
     delay(280L)
     launch {
       logoAlpha.animateTo(1f, animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing))
@@ -365,7 +373,6 @@ fun WelcomeShowcaseScreen(
       )
     }
 
-    // 5. Fast cricket ball delivery curves across the stadium with motion trail
     delay(460L)
     launch {
       ballFlightProgress.animateTo(
@@ -388,7 +395,6 @@ fun WelcomeShowcaseScreen(
       )
     }
 
-    // 6. Staggered wordmark, emerald divider, and tagline upward reveal
     delay(260L)
     launch {
       titleAlpha.animateTo(1f, animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing))
@@ -410,7 +416,6 @@ fun WelcomeShowcaseScreen(
       taglineTranslateY.animateTo(0f, animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing))
     }
 
-    // 7. Hold cleanly so the completed sports identity lands before transitioning
     delay(2200L)
     onAutoAdvance()
   }
@@ -422,9 +427,9 @@ fun WelcomeShowcaseScreen(
     Brush.verticalGradient(
       colors =
         listOf(
-          colors.pitchBlack,
           colors.darkNavy,
           colors.pitchBlack,
+          colors.darkNavy,
         ),
     )
 
@@ -432,10 +437,9 @@ fun WelcomeShowcaseScreen(
     modifier =
       Modifier
         .fillMaxSize()
-        .background(colors.pitchBlack)
+        .background(colors.darkNavy)
         .testTag("welcome_showcase_screen"),
   ) {
-    // Illuminated stadium background fades in over the dark opening frame
     Box(
       modifier =
         Modifier
@@ -444,7 +448,6 @@ fun WelcomeShowcaseScreen(
           .background(baseBackdrop),
     )
 
-    // Stadium floodlights, atmospheric particles, logo glow, turf boundary & cricket ball trail
     Canvas(modifier = Modifier.fillMaxSize()) {
       val w = size.width
       val h = size.height
@@ -455,13 +458,12 @@ fun WelcomeShowcaseScreen(
       if (lightStrength > 0.01f) {
         val beamSweep = sin(particleClock * 0.5f) * (w * 0.035f) * if (reducedMotion) 0f else 1f
 
-        // Top-left stadium floodlight tower glow & diagonal volumetric cone
         drawCircle(
           brush =
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.onSurface.copy(alpha = 0.48f * lightStrength),
+                  colors.onSurface.copy(alpha = 0.45f * lightStrength),
                   colors.neonGreen.copy(alpha = 0.18f * lightStrength),
                   Color.Transparent,
                 ),
@@ -483,8 +485,8 @@ fun WelcomeShowcaseScreen(
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.onSurface.copy(alpha = ambientPulse * 0.72f * lightStrength),
-                  colors.neonGreen.copy(alpha = ambientPulse * 0.36f * lightStrength),
+                  colors.onSurface.copy(alpha = ambientPulse * 0.70f * lightStrength),
+                  colors.secondaryGreen.copy(alpha = ambientPulse * 0.32f * lightStrength),
                   Color.Transparent,
                 ),
               center = Offset(w * 0.08f, 0f),
@@ -492,13 +494,12 @@ fun WelcomeShowcaseScreen(
             ),
         )
 
-        // Top-right stadium floodlight tower glow & diagonal volumetric cone
         drawCircle(
           brush =
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.onSurface.copy(alpha = 0.48f * lightStrength),
+                  colors.onSurface.copy(alpha = 0.45f * lightStrength),
                   colors.neonGreen.copy(alpha = 0.18f * lightStrength),
                   Color.Transparent,
                 ),
@@ -520,8 +521,8 @@ fun WelcomeShowcaseScreen(
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.onSurface.copy(alpha = ambientPulse * 0.72f * lightStrength),
-                  colors.neonGreen.copy(alpha = ambientPulse * 0.36f * lightStrength),
+                  colors.onSurface.copy(alpha = ambientPulse * 0.70f * lightStrength),
+                  colors.secondaryGreen.copy(alpha = ambientPulse * 0.32f * lightStrength),
                   Color.Transparent,
                 ),
               center = Offset(w * 0.92f, 0f),
@@ -530,7 +531,6 @@ fun WelcomeShowcaseScreen(
         )
       }
 
-      // Soft emerald radial spotlight behind the WicketX emblem
       val haloScale = logoGlowRadius.value
       if (haloScale > 0.01f) {
         val haloRadius = w.coerceAtMost(h) * 0.56f * haloScale
@@ -551,7 +551,6 @@ fun WelcomeShowcaseScreen(
         )
       }
 
-      // Shockwave ring radiating when cricket ball passes through the scene
       val wave = shockwaveProgress.value
       if (!reducedMotion && wave in 0.01f..0.99f) {
         val waveRadius = w.coerceAtMost(h) * lerp(0.18f, 0.52f, wave)
@@ -563,7 +562,6 @@ fun WelcomeShowcaseScreen(
         )
       }
 
-      // Subtle atmospheric dust & light motes drifting inside floodlight cones
       if (!reducedMotion && lightStrength > 0.05f) {
         StadiumAtmosphericParticles.forEach { particle ->
           val driftY = ((particle.baseYFraction - (particleClock * 0.018f * particle.speedFactor)) % 1f + 1f) % 1f
@@ -571,7 +569,7 @@ fun WelcomeShowcaseScreen(
           val px = (particle.xFraction * w) + swayX
           val py = driftY * h
           val twinkle = 0.35f + 0.65f * ((sin(particleClock * 1.4f + particle.phase) + 1f) * 0.5f)
-          val particleColor = if (particle.isGreenAccent) colors.neonGreen else colors.onSurface
+          val particleColor = if (particle.isGreenAccent) colors.secondaryGreen else colors.onSurface
           drawCircle(
             color = particleColor.copy(alpha = 0.24f * twinkle * lightStrength),
             radius = particle.radiusDp.dp.toPx(),
@@ -580,7 +578,6 @@ fun WelcomeShowcaseScreen(
         }
       }
 
-      // Illuminated stadium turf boundary arcs along lower edge
       val turfAlpha = turfReveal.value
       if (turfAlpha > 0.01f) {
         drawCircle(
@@ -590,14 +587,14 @@ fun WelcomeShowcaseScreen(
           style = Stroke(width = 2.dp.toPx()),
         )
         drawCircle(
-          color = colors.neonGreen.copy(alpha = 0.09f * turfAlpha),
+          color = colors.secondaryGreen.copy(alpha = 0.09f * turfAlpha),
           radius = w * 0.55f,
           center = Offset(w * 0.5f, h * 1.15f),
           style = Stroke(width = 1.5.dp.toPx()),
         )
       }
 
-      // Fast cricket ball delivery arc with realistic motion trail
+      // Fast emerald-lit cricket delivery arc across the floodlit skyline
       val tBall = ballFlightProgress.value
       if (!reducedMotion && tBall in 0.01f..0.99f) {
         val p0 = Offset(-w * 0.10f, h * 0.62f)
@@ -634,13 +631,12 @@ fun WelcomeShowcaseScreen(
         val ballPos = quadraticBezier(p0, p1, p2, tBall)
         val ballRadius = 11.dp.toPx()
 
-        // Outer green motion aura around the ball
         drawCircle(
           brush =
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.neonGreen.copy(alpha = 0.55f),
+                  colors.secondaryGreen.copy(alpha = 0.55f),
                   Color.Transparent,
                 ),
               center = ballPos,
@@ -650,14 +646,13 @@ fun WelcomeShowcaseScreen(
           center = ballPos,
         )
 
-        // Cricket ball sphere + spinning stitched seam
         drawCircle(
           brush =
             Brush.radialGradient(
               colors =
                 listOf(
-                  colors.liveDot,
-                  colors.live,
+                  colors.secondaryGreen,
+                  colors.neonGreen,
                 ),
               center = Offset(ballPos.x - ballRadius * 0.25f, ballPos.y - ballRadius * 0.25f),
               radius = ballRadius * 1.25f,
@@ -667,19 +662,18 @@ fun WelcomeShowcaseScreen(
         )
         rotate(degrees = tBall * 720f, pivot = ballPos) {
           drawArc(
-            color = colors.onSurface.copy(alpha = 0.85f),
+            color = colors.onSurface.copy(alpha = 0.90f),
             startAngle = -55f,
             sweepAngle = 110f,
             useCenter = false,
             topLeft = Offset(ballPos.x - ballRadius * 0.65f, ballPos.y - ballRadius * 0.65f),
-            size = androidx.compose.ui.geometry.Size(ballRadius * 1.3f, ballRadius * 1.3f),
+            size = Size(ballRadius * 1.3f, ballRadius * 1.3f),
             style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
           )
         }
       }
     }
 
-    // Center Brand Composition: Existing WicketX Logo + Wordmark + Tagline ONLY
     Column(
       modifier =
         Modifier
@@ -690,7 +684,6 @@ fun WelcomeShowcaseScreen(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
-      // Existing WicketX logo with cinematic scale-up, 3D settle, green rim glow & specular sweep
       Box(
         contentAlignment = Alignment.Center,
         modifier =
@@ -705,8 +698,8 @@ fun WelcomeShowcaseScreen(
       ) {
         Surface(
           shape = RoundedCornerShape(32.dp),
-          color = colors.pitchBlack,
-          border = BorderStroke(2.dp, colors.neonGreen.copy(alpha = 0.82f)),
+          color = colors.darkNavy,
+          border = BorderStroke(2.dp, colors.neonGreen.copy(alpha = 0.85f)),
           shadowElevation = 28.dp,
         ) {
           Box(
@@ -722,7 +715,6 @@ fun WelcomeShowcaseScreen(
               modifier = Modifier.fillMaxSize(),
             )
 
-            // Subtle passing stadium specular sheen over the logo card
             val sheen = logoSheenProgress.value
             if (!reducedMotion && sheen in -0.35f..1.45f) {
               Canvas(modifier = Modifier.fillMaxSize()) {
@@ -752,7 +744,6 @@ fun WelcomeShowcaseScreen(
 
       Spacer(modifier = Modifier.height(28.dp))
 
-      // Staggered Title Wordmark
       Text(
         text = stringResource(id = R.string.app_name),
         style =
@@ -771,7 +762,6 @@ fun WelcomeShowcaseScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Expanding Green Accent Bar
       Box(
         modifier =
           Modifier
@@ -787,6 +777,7 @@ fun WelcomeShowcaseScreen(
                 listOf(
                   colors.neonGreen.copy(alpha = 0.15f),
                   colors.neonGreen,
+                  colors.secondaryGreen,
                   colors.neonGreen.copy(alpha = 0.15f),
                 )
               )
@@ -795,7 +786,6 @@ fun WelcomeShowcaseScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Staggered Tagline Reveal
       Text(
         text = stringResource(id = R.string.welcome_cinema_tagline),
         style =
@@ -803,7 +793,7 @@ fun WelcomeShowcaseScreen(
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.45.sp,
           ),
-        color = colors.neonGreen,
+        color = colors.secondaryGreen,
         textAlign = TextAlign.Center,
         modifier =
           Modifier
@@ -833,11 +823,12 @@ fun OnboardingPagerScreen(
   val colors = WicketXThemeTokens.colors
   val scope = rememberCoroutineScope()
   val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { WicketXOnboardingSlides.size })
-  val isLastSlide = pagerState.currentPage == WicketXOnboardingSlides.lastIndex
+  val currentPage = pagerState.currentPage
+  val isLastSlide = currentPage == WicketXOnboardingSlides.lastIndex
 
-  BackHandler(enabled = pagerState.currentPage > 0) {
+  BackHandler(enabled = currentPage > 0) {
     scope.launch {
-      val targetPage = (pagerState.currentPage - 1).coerceAtLeast(0)
+      val targetPage = (currentPage - 1).coerceAtLeast(0)
       if (reducedMotion) {
         pagerState.scrollToPage(targetPage)
       } else {
@@ -849,7 +840,6 @@ fun OnboardingPagerScreen(
     }
   }
 
-  // Subtle background ambient drift synced gently across slides
   val ambientDrift: Float
   if (reducedMotion) {
     ambientDrift = 0f
@@ -872,9 +862,9 @@ fun OnboardingPagerScreen(
     Brush.verticalGradient(
       colors =
         listOf(
-          colors.pitchBlack,
           colors.darkNavy,
           colors.pitchBlack,
+          colors.darkNavy,
         ),
     )
 
@@ -886,36 +876,43 @@ fun OnboardingPagerScreen(
         .testTag("onboarding_pager_screen"),
     contentAlignment = Alignment.TopCenter,
   ) {
-    // Subtle corner floodlight ambience with smooth page-linked + breathing motion
+    // Ambient dark-navy stadium glow synced across pages
     Canvas(modifier = Modifier.fillMaxSize()) {
       if (size.width <= 1f || size.height <= 1f) return@Canvas
       val pageShift = (pagerState.currentPage + pagerState.currentPageOffsetFraction) / 2f
-      val glowX = lerp(size.width * 0.85f, size.width * 0.25f, pageShift) +
-        sin(ambientDrift) * (size.width * 0.04f)
-      val glowY = lerp(size.height * 0.14f, size.height * 0.22f, pageShift) +
-        cos(ambientDrift) * (size.height * 0.025f)
+      val glowX = lerp(size.width * 0.85f, size.width * 0.20f, pageShift) +
+        sin(ambientDrift) * (size.width * 0.035f)
+      val glowY = lerp(size.height * 0.14f, size.height * 0.24f, pageShift) +
+        cos(ambientDrift) * (size.height * 0.02f)
 
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(colors.neonGreen.copy(alpha = 0.14f), Color.Transparent),
+            colors = listOf(colors.neonGreen.copy(alpha = 0.15f), Color.Transparent),
             center = Offset(glowX, glowY),
-            radius = size.width * 0.78f,
+            radius = size.width * 0.80f,
           ),
-        radius = size.width * 0.78f,
+        radius = size.width * 0.80f,
         center = Offset(glowX, glowY),
       )
 
-      // Subtle lower turf rim glow
       drawCircle(
         brush =
           Brush.radialGradient(
-            colors = listOf(colors.primaryContainer.copy(alpha = 0.24f), Color.Transparent),
-            center = Offset(size.width * 0.5f, size.height * 1.02f),
-            radius = size.width * 0.68f,
+            colors = listOf(colors.secondaryGreen.copy(alpha = 0.10f), Color.Transparent),
+            center = Offset(size.width * 0.5f, size.height * 1.04f),
+            radius = size.width * 0.72f,
           ),
-        radius = size.width * 0.68f,
-        center = Offset(size.width * 0.5f, size.height * 1.02f),
+        radius = size.width * 0.72f,
+        center = Offset(size.width * 0.5f, size.height * 1.04f),
+      )
+
+      // Subtle cricket oval boundary arcs across the dark navy backdrop
+      drawCircle(
+        color = colors.neonGreen.copy(alpha = 0.06f),
+        radius = size.width * 0.82f,
+        center = Offset(size.width * 0.5f, size.height * 0.34f),
+        style = Stroke(width = 1.dp.toPx()),
       )
     }
 
@@ -927,7 +924,7 @@ fun OnboardingPagerScreen(
           .statusBarsPadding()
           .navigationBarsPadding(),
     ) {
-      // Top Bar: Existing Brand mark + Interactive Skip
+      // Top Bar: Existing WicketX Brand Mark + Skip CTA
       Row(
         modifier =
           Modifier
@@ -940,18 +937,25 @@ fun OnboardingPagerScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.wicketx_logo),
-            contentDescription = stringResource(id = R.string.cd_brand_logo),
-            contentScale = ContentScale.Crop,
-            modifier =
-              Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp)),
-          )
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = colors.darkNavy,
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
+          ) {
+            Image(
+              painter = painterResource(id = R.drawable.wicketx_logo),
+              contentDescription = stringResource(id = R.string.cd_brand_logo),
+              contentScale = ContentScale.Crop,
+              modifier =
+                Modifier
+                  .size(32.dp)
+                  .clip(RoundedCornerShape(10.dp)),
+            )
+          }
           Text(
             text = stringResource(id = R.string.app_name),
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
           )
         }
@@ -984,7 +988,7 @@ fun OnboardingPagerScreen(
         }
       }
 
-      // 3-Slide Horizontal Pager with parallax & 3D depth transitions
+      // 3-Slide Horizontal Pager
       HorizontalPager(
         state = pagerState,
         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -998,14 +1002,14 @@ fun OnboardingPagerScreen(
         )
       }
 
-      // Bottom Animated Pagination Indicators + Interactive Press-Animated CTA
+      // Bottom 3 Pagination Indicators + Functional Get Started / Next / Let's Go CTA
       Column(
         modifier =
           Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(horizontal = 24.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
       ) {
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1013,9 +1017,9 @@ fun OnboardingPagerScreen(
           modifier = Modifier.testTag("onboarding_pagination_indicators"),
         ) {
           repeat(WicketXOnboardingSlides.size) { idx ->
-            val selected = pagerState.currentPage == idx
+            val selected = currentPage == idx
             val width by animateDpAsState(
-              targetValue = if (selected) 34.dp else 8.dp,
+              targetValue = if (selected) 36.dp else 8.dp,
               animationSpec =
                 if (reducedMotion) {
                   tween(durationMillis = 120)
@@ -1030,38 +1034,64 @@ fun OnboardingPagerScreen(
               label = "indicator_color_$idx",
             )
             val indicatorScale by animateFloatAsState(
-              targetValue = if (selected) 1.08f else 0.94f,
+              targetValue = if (selected) 1.06f else 0.94f,
               animationSpec = tween(durationMillis = if (reducedMotion) 120 else 280),
               label = "indicator_scale_$idx",
             )
 
             Box(
+              contentAlignment = Alignment.Center,
               modifier =
                 Modifier
-                  .graphicsLayer {
-                    scaleX = indicatorScale
-                    scaleY = indicatorScale
-                  }
-                  .height(8.dp)
-                  .width(width)
                   .clip(CircleShape)
-                  .background(indicatorColor),
-            )
+                  .clickable(
+                    role = Role.Tab,
+                    onClickLabel = "Go to slide ${idx + 1}",
+                  ) {
+                    scope.launch {
+                      if (reducedMotion) {
+                        pagerState.scrollToPage(idx)
+                      } else {
+                        pagerState.animateScrollToPage(
+                          page = idx,
+                          animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                        )
+                      }
+                    }
+                  }
+                  .padding(vertical = 8.dp, horizontal = 2.dp)
+                  .testTag("onboarding_indicator_$idx"),
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .graphicsLayer {
+                      scaleX = indicatorScale
+                      scaleY = indicatorScale
+                    }
+                    .height(8.dp)
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(indicatorColor),
+              )
+            }
           }
         }
 
         AnimatedContent(
-          targetState = isLastSlide,
+          targetState = currentPage,
           transitionSpec = {
             if (reducedMotion) {
               fadeIn(animationSpec = tween(120)).togetherWith(fadeOut(animationSpec = tween(100)))
             } else {
-              (fadeIn(animationSpec = tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)))
-                .togetherWith(fadeOut(animationSpec = tween(180)))
+              (fadeIn(animationSpec = tween(240)) + scaleIn(initialScale = 0.97f, animationSpec = tween(240)))
+                .togetherWith(fadeOut(animationSpec = tween(160)))
             }
           },
           label = "onboarding_cta_transition",
-        ) { finalSlide ->
+        ) { activePage ->
+          val activeSlide = WicketXOnboardingSlides[activePage]
+          val finalSlide = activePage == WicketXOnboardingSlides.lastIndex
           val buttonInteraction = remember { MutableInteractionSource() }
           val isPressed by buttonInteraction.collectIsPressedAsState()
           val pressScale by animateFloatAsState(
@@ -1075,43 +1105,20 @@ fun OnboardingPagerScreen(
             label = "cta_arrow_nudge",
           )
 
-          if (finalSlide) {
-            Button(
-              onClick = onComplete,
-              interactionSource = buttonInteraction,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = colors.neonGreen,
-                  contentColor = colors.onNeonGreen,
-                ),
-              shape = MaterialTheme.shapes.large,
-              modifier =
-                Modifier
-                  .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                  }
-                  .fillMaxWidth()
-                  .height(54.dp)
-                  .testTag("onboarding_get_started_button"),
-            ) {
-              Text(
-                text = stringResource(id = R.string.onboarding_get_started),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(modifier = Modifier.width(8.dp + arrowNudgeDp))
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
+          val buttonTag =
+            if (finalSlide) {
+              "onboarding_get_started_button"
+            } else {
+              "onboarding_next_button"
             }
-          } else {
-            Button(
-              onClick = {
+
+          Button(
+            onClick = {
+              if (finalSlide) {
+                onComplete()
+              } else {
                 scope.launch {
-                  val nextPage = (pagerState.currentPage + 1).coerceAtMost(WicketXOnboardingSlides.lastIndex)
+                  val nextPage = (activePage + 1).coerceAtMost(WicketXOnboardingSlides.lastIndex)
                   if (reducedMotion) {
                     pagerState.scrollToPage(nextPage)
                   } else {
@@ -1121,36 +1128,36 @@ fun OnboardingPagerScreen(
                     )
                   }
                 }
-              },
-              interactionSource = buttonInteraction,
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = colors.neonGreen,
-                  contentColor = colors.onNeonGreen,
-                ),
-              shape = MaterialTheme.shapes.large,
-              modifier =
-                Modifier
-                  .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                  }
-                  .fillMaxWidth()
-                  .height(54.dp)
-                  .testTag("onboarding_next_button"),
-            ) {
-              Text(
-                text = stringResource(id = R.string.onboarding_next),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(modifier = Modifier.width(8.dp + arrowNudgeDp))
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-            }
+              }
+            },
+            interactionSource = buttonInteraction,
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = colors.neonGreen,
+                contentColor = colors.onNeonGreen,
+              ),
+            shape = MaterialTheme.shapes.large,
+            modifier =
+              Modifier
+                .graphicsLayer {
+                  scaleX = pressScale
+                  scaleY = pressScale
+                }
+                .fillMaxWidth()
+                .height(54.dp)
+                .testTag(buttonTag),
+          ) {
+            Text(
+              text = stringResource(id = activeSlide.ctaLabelRes),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.width(8.dp + arrowNudgeDp))
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
           }
         }
       }
@@ -1170,17 +1177,15 @@ private fun OnboardingSlidePage(
   val density = LocalDensity.current.density
   val isActivePage = pagerState.currentPage == pageIndex
 
-  // Pager scroll fraction drives smooth 3D-inspired tilt & layered parallax
   val pageOffset = (pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction
   val absOffset = abs(pageOffset).coerceIn(0f, 1f)
 
-  // Staggered text entrance when a slide becomes active
   val badgeAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
   val badgeTranslateY = remember { Animatable(if (reducedMotion) 0f else 14f) }
   val titleAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val titleTranslateY = remember { Animatable(if (reducedMotion) 0f else 20f) }
+  val titleTranslateY = remember { Animatable(if (reducedMotion) 0f else 18f) }
   val descAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val descTranslateY = remember { Animatable(if (reducedMotion) 0f else 18f) }
+  val descTranslateY = remember { Animatable(if (reducedMotion) 0f else 16f) }
 
   LaunchedEffect(isActivePage, reducedMotion) {
     if (reducedMotion) {
@@ -1197,29 +1202,29 @@ private fun OnboardingSlidePage(
       badgeAlpha.snapTo(0f)
       badgeTranslateY.snapTo(14f)
       titleAlpha.snapTo(0f)
-      titleTranslateY.snapTo(20f)
+      titleTranslateY.snapTo(18f)
       descAlpha.snapTo(0f)
-      descTranslateY.snapTo(18f)
+      descTranslateY.snapTo(16f)
 
       launch {
-        badgeAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        badgeAlpha.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
       }
       launch {
-        badgeTranslateY.animateTo(0f, tween(360, easing = FastOutSlowInEasing))
+        badgeTranslateY.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+      }
+      delay(70L)
+      launch {
+        titleAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+      }
+      launch {
+        titleTranslateY.animateTo(0f, tween(380, easing = FastOutSlowInEasing))
       }
       delay(80L)
       launch {
-        titleAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        descAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
       }
       launch {
-        titleTranslateY.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
-      }
-      delay(90L)
-      launch {
-        descAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
-      }
-      launch {
-        descTranslateY.animateTo(0f, tween(400, easing = FastOutSlowInEasing))
+        descTranslateY.animateTo(0f, tween(380, easing = FastOutSlowInEasing))
       }
     }
   }
@@ -1230,11 +1235,13 @@ private fun OnboardingSlidePage(
         .fillMaxSize()
         .padding(horizontal = 24.dp),
   ) {
+    val ultraCompactHeight = maxHeight < 420.dp
     val compactHeight = maxHeight < 580.dp
     val heroHeight =
       when {
-        compactHeight -> 220.dp
-        else -> (maxHeight * 0.52f).coerceIn(250.dp, 360.dp)
+        ultraCompactHeight -> (maxHeight * 0.58f).coerceIn(168.dp, 225.dp)
+        compactHeight -> (maxHeight * 0.54f).coerceIn(215.dp, 275.dp)
+        else -> (maxHeight * 0.56f).coerceIn(290.dp, 400.dp)
       }
 
     Column(
@@ -1242,16 +1249,15 @@ private fun OnboardingSlidePage(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-      // Visual Stadium Showcase Card with subtle 3D depth rotation + parallax layers
-      val cardScale = if (reducedMotion) 1f else lerp(0.91f, 1f, 1f - absOffset)
+      val cardScale = if (reducedMotion) 1f else lerp(0.92f, 1f, 1f - absOffset)
       val cardAlpha = if (reducedMotion) 1f else lerp(0.55f, 1f, 1f - absOffset)
-      val cardRotationY = if (reducedMotion) 0f else -pageOffset * 8f
+      val cardRotationY = if (reducedMotion) 0f else -pageOffset * 7f
 
       Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(if (ultraCompactHeight) 22.dp else 28.dp),
         color = colors.surfaceContainer,
         border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.42f)),
-        shadowElevation = 18.dp,
+        shadowElevation = 20.dp,
         modifier =
           Modifier
             .fillMaxWidth()
@@ -1262,86 +1268,48 @@ private fun OnboardingSlidePage(
               alpha = cardAlpha
               rotationY = cardRotationY
               cameraDistance = 14f * density
-            },
+            }
+            .testTag("onboarding_slide_${slide.stepCode}_hero"),
       ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-          // Layer 1: Smooth camera zoom toward the cricket pitch (Slide 1) + parallax across slides
-          val pitchCameraZoom = remember { Animatable(if (reducedMotion || pageIndex != 0) 1.05f else 1.0f) }
-          LaunchedEffect(isActivePage, pageIndex, reducedMotion) {
-            if (reducedMotion) {
-              pitchCameraZoom.snapTo(1.05f)
-            } else if (pageIndex == 0 && isActivePage) {
-              pitchCameraZoom.snapTo(1.0f)
-              pitchCameraZoom.animateTo(
-                targetValue = 1.14f,
-                animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
-              )
-            }
-          }
-
-          val breathingZoom =
-            when {
-              reducedMotion -> 1.04f
-              pageIndex == 0 -> pitchCameraZoom.value
-              else -> 1.06f + (sin(ambientDrift) * 0.025f)
-            }
-
-          Image(
-            painter = painterResource(id = slide.imageRes),
-            contentDescription = stringResource(id = slide.titleRes),
-            contentScale = ContentScale.Crop,
-            modifier =
-              Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                  scaleX = breathingZoom
-                  scaleY = breathingZoom
-                  translationX = if (reducedMotion) 0f else pageOffset * 48f * density
-                },
-          )
-
-          // Layer 2: Cinematic Dark Gradient Scrim
-          Box(
-            modifier =
-              Modifier
-                .fillMaxSize()
-                .background(
-                  Brush.verticalGradient(
-                    colors =
-                      listOf(
-                        colors.pitchBlack.copy(alpha = 0.28f),
-                        colors.pitchBlack.copy(alpha = 0.18f),
-                        colors.pitchBlack.copy(alpha = 0.88f),
-                        colors.pitchBlack.copy(alpha = 0.96f),
-                      )
-                  )
+        Box(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .background(
+                Brush.verticalGradient(
+                  colors =
+                    listOf(
+                      colors.darkNavy,
+                      colors.pitchBlack,
+                      colors.surfaceContainer,
+                    ),
                 ),
-          )
-
-          // Layer 3: Slide-Specific Cinematic Showcase Overlay with Counter-Parallax
+              ),
+        ) {
           Box(
             modifier =
               Modifier
                 .fillMaxSize()
-                .padding(14.dp)
+                .padding(if (ultraCompactHeight) 10.dp else 16.dp)
                 .graphicsLayer {
-                  translationX = if (reducedMotion) 0f else -pageOffset * 26f * density
+                  translationX = if (reducedMotion) 0f else -pageOffset * 20f * density
                 },
           ) {
             when (pageIndex) {
               0 ->
-                WelcomeSlideShowcaseOverlay(
+                WelcomeCompanionHero(
                   isActive = isActivePage,
                   reducedMotion = reducedMotion,
                   ambientDrift = ambientDrift,
                 )
               1 ->
-                LiveCricketSlideShowcaseOverlay(
+                PlaySmartAnalyticsHero(
                   isActive = isActivePage,
                   reducedMotion = reducedMotion,
+                  ambientDrift = ambientDrift,
                 )
               else ->
-                CricketUniverseSlideShowcaseOverlay(
+                WicketXCommunityHero(
                   isActive = isActivePage,
                   reducedMotion = reducedMotion,
                   ambientDrift = ambientDrift,
@@ -1351,38 +1319,39 @@ private fun OnboardingSlidePage(
         }
       }
 
-      // Staggered Editorial Sports Typography Section
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (ultraCompactHeight) 4.dp else 10.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
       ) {
-        Surface(
-          color = colors.primaryContainer.copy(alpha = 0.72f),
-          shape = RoundedCornerShape(999.dp),
-          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
-          modifier =
-            Modifier.graphicsLayer {
-              alpha = badgeAlpha.value * (1f - absOffset * 0.4f)
-              translationY = badgeTranslateY.value * density
-            },
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+        if (!ultraCompactHeight) {
+          Surface(
+            color = colors.primaryContainer.copy(alpha = 0.80f),
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.48f)),
+            modifier =
+              Modifier.graphicsLayer {
+                alpha = badgeAlpha.value * (1f - absOffset * 0.4f)
+                translationY = badgeTranslateY.value * density
+              },
           ) {
-            Icon(
-              imageVector = slide.icon,
-              contentDescription = null,
-              tint = colors.neonGreen,
-              modifier = Modifier.size(14.dp),
-            )
-            Text(
-              text = "${slide.stepCode} · ${slide.eyebrow}",
-              style = MaterialTheme.typography.labelSmall,
-              color = colors.onPrimaryContainer,
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+              Icon(
+                imageVector = slide.icon,
+                contentDescription = null,
+                tint = colors.secondaryGreen,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                text = "${slide.stepCode} · ${slide.eyebrow}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onPrimaryContainer,
+              )
+            }
           }
         }
 
@@ -1390,8 +1359,18 @@ private fun OnboardingSlidePage(
           text = stringResource(id = slide.titleRes),
           style =
             MaterialTheme.typography.displayLarge.copy(
-              fontSize = if (compactHeight) 24.sp else 28.sp,
-              lineHeight = if (compactHeight) 28.sp else 33.sp,
+              fontSize =
+                when {
+                  ultraCompactHeight -> 21.sp
+                  compactHeight -> 24.sp
+                  else -> 28.sp
+                },
+              lineHeight =
+                when {
+                  ultraCompactHeight -> 25.sp
+                  compactHeight -> 28.sp
+                  else -> 33.sp
+                },
             ),
           color = MaterialTheme.colorScheme.onSurface,
           textAlign = TextAlign.Center,
@@ -1406,9 +1385,11 @@ private fun OnboardingSlidePage(
 
         Text(
           text = stringResource(id = slide.descriptionRes),
-          style = MaterialTheme.typography.bodyLarge,
+          style = if (ultraCompactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyLarge,
           color = colors.onSurfaceVariant,
           textAlign = TextAlign.Center,
+          maxLines = if (ultraCompactHeight) 2 else 4,
+          overflow = TextOverflow.Ellipsis,
           modifier =
             Modifier
               .widthIn(max = 420.dp)
@@ -1422,512 +1403,164 @@ private fun OnboardingSlidePage(
   }
 }
 
+/**
+ * Screen 1 Hero: Welcome to WicketX
+ * Preserves the exact WicketX emblem inside a floodlit pitch composition,
+ * featuring pills for Live Scores (with #B91A24 live dot), Contests, and Community.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WelcomeSlideShowcaseOverlay(
+private fun WelcomeCompanionHero(
   isActive: Boolean,
   reducedMotion: Boolean,
   ambientDrift: Float,
 ) {
   val colors = WicketXThemeTokens.colors
   val density = LocalDensity.current.density
-  val floodlightReveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.72f) }
-  val logoAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+  val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+  LaunchedEffect(isActive, reducedMotion) {
+    if (reducedMotion) {
+      reveal.snapTo(1f)
+    } else if (isActive) {
+      reveal.snapTo(0f)
+      reveal.animateTo(1f, tween(durationMillis = 820, easing = FastOutSlowInEasing))
+    }
+  }
+
+  val strength = reveal.value
   val leftCone = remember { Path() }
   val rightCone = remember { Path() }
 
-  LaunchedEffect(isActive, reducedMotion) {
-    if (reducedMotion) {
-      floodlightReveal.snapTo(1f)
-      logoScale.snapTo(1f)
-      logoAlpha.snapTo(1f)
-    } else if (isActive) {
-      floodlightReveal.snapTo(0f)
-      logoScale.snapTo(0.72f)
-      logoAlpha.snapTo(0f)
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val compactHero = maxHeight < 210.dp
 
-      launch {
-        floodlightReveal.animateTo(1f, tween(durationMillis = 850, easing = FastOutSlowInEasing))
-      }
-      delay(180L)
-      launch {
-        logoAlpha.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
-      }
-      launch {
-        logoScale.animateTo(
-          1f,
-          spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-        )
-      }
-    }
-  }
-
-  Box(modifier = Modifier.fillMaxSize()) {
-    // Floodlights gradually illuminate + floating light particles inside the showcase frame
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val w = size.width
-      val h = size.height
-      if (w <= 1f || h <= 1f) return@Canvas
-      val strength = floodlightReveal.value
-
-      if (strength > 0.01f) {
-        leftCone.reset()
-        leftCone.moveTo(w * 0.12f, 0f)
-        leftCone.lineTo(w * 0.74f, h * 0.72f)
-        leftCone.lineTo(w * 0.22f, h * 0.78f)
-        leftCone.close()
-        drawPath(
-          path = leftCone,
-          brush =
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  colors.onSurface.copy(alpha = 0.26f * strength),
-                  colors.neonGreen.copy(alpha = 0.14f * strength),
-                  Color.Transparent,
-                ),
-              center = Offset(w * 0.12f, 0f),
-              radius = h * 0.85f,
-            ),
-        )
-
-        rightCone.reset()
-        rightCone.moveTo(w * 0.88f, 0f)
-        rightCone.lineTo(w * 0.78f, h * 0.78f)
-        rightCone.lineTo(w * 0.26f, h * 0.72f)
-        rightCone.close()
-        drawPath(
-          path = rightCone,
-          brush =
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  colors.onSurface.copy(alpha = 0.26f * strength),
-                  colors.neonGreen.copy(alpha = 0.14f * strength),
-                  Color.Transparent,
-                ),
-              center = Offset(w * 0.88f, 0f),
-              radius = h * 0.85f,
-            ),
-        )
-
-        // Emerald spotlight halo centered behind the WicketX emblem
-        val haloCenter = Offset(w * 0.5f, h * 0.50f)
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  colors.neonGreen.copy(alpha = 0.34f * strength),
-                  Color.Transparent,
-                ),
-              center = haloCenter,
-              radius = w.coerceAtMost(h) * 0.42f,
-            ),
-          radius = w.coerceAtMost(h) * 0.42f,
-          center = haloCenter,
-        )
-      }
-
-      if (!reducedMotion && strength > 0.05f) {
-        StadiumAtmosphericParticles.take(10).forEach { particle ->
-          val py = (((particle.baseYFraction - ambientDrift * 0.03f * particle.speedFactor) % 1f) + 1f) % 1f * h
-          val px = (particle.xFraction * w) + sin(ambientDrift + particle.phase) * 8f
-          drawCircle(
-            color = (if (particle.isGreenAccent) colors.neonGreen else colors.onSurface).copy(alpha = 0.32f * strength),
-            radius = particle.radiusDp.dp.toPx(),
-            center = Offset(px, py),
-          )
-        }
-      }
-    }
-
-    // Existing WicketX logo centered with crisp green halo & subtle float
-    Surface(
-      shape = RoundedCornerShape(24.dp),
-      color = colors.pitchBlack.copy(alpha = 0.92f),
-      border = BorderStroke(1.5.dp, colors.neonGreen.copy(alpha = 0.85f)),
-      shadowElevation = 20.dp,
-      modifier =
-        Modifier
-          .align(Alignment.Center)
-          .graphicsLayer {
-            scaleX = logoScale.value
-            scaleY = logoScale.value
-            alpha = logoAlpha.value
-            translationY = if (reducedMotion) 0f else sin(ambientDrift) * 3f * density
-          },
+    Column(
+      modifier = Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.SpaceBetween,
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Image(
-        painter = painterResource(id = R.drawable.wicketx_logo),
-        contentDescription = stringResource(id = R.string.cd_brand_logo),
-        contentScale = ContentScale.Crop,
-        modifier =
-          Modifier
-            .size(92.dp)
-            .clip(RoundedCornerShape(24.dp)),
-      )
-    }
-  }
-}
-
-@Composable
-private fun LiveCricketSlideShowcaseOverlay(
-  isActive: Boolean,
-  reducedMotion: Boolean,
-) {
-  val colors = WicketXThemeTokens.colors
-  val scoreProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val ballCycle = remember { Animatable(if (reducedMotion) 0.72f else 0f) }
-
-  LaunchedEffect(isActive, reducedMotion) {
-    if (reducedMotion) {
-      scoreProgress.snapTo(1f)
-      ballCycle.snapTo(0.72f)
-      return@LaunchedEffect
-    }
-    if (isActive) {
-      scoreProgress.snapTo(0f)
-      launch {
-        scoreProgress.animateTo(1f, tween(durationMillis = 1050, easing = FastOutSlowInEasing))
-      }
-      while (true) {
-        ballCycle.snapTo(0f)
-        ballCycle.animateTo(
-          targetValue = 1f,
-          animationSpec = tween(durationMillis = 1250, easing = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f)),
-        )
-        delay(900L)
-      }
-    }
-  }
-
-  val animatedRuns = lerp(164f, 182f, scoreProgress.value).toInt()
-  val animatedWickets = if (scoreProgress.value > 0.65f) 4 else 3
-  val chips = listOf("4", "1", "6", "W", "2")
-
-  Box(modifier = Modifier.fillMaxSize()) {
-    // Dynamic cricket ball flying across the upper stadium airspace with glowing motion trail
-    Canvas(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.55f).align(Alignment.TopCenter)) {
-      val w = size.width
-      val h = size.height
-      if (w <= 1f || h <= 1f) return@Canvas
-
-      val tBall = ballCycle.value
-      val p0 = Offset(-w * 0.06f, h * 0.78f)
-      val p1 = Offset(w * 0.48f, h * 0.14f)
-      val p2 = Offset(w * 1.06f, h * 0.64f)
-
-      if (tBall in 0.02f..0.98f) {
-        val steps = 14
-        val startT = (tBall - 0.28f).coerceAtLeast(0f)
-        var prevPoint = quadraticBezier(p0, p1, p2, startT)
-        for (i in 1..steps) {
-          val f = i / steps.toFloat()
-          val sampleT = lerp(startT, tBall, f)
-          val pt = quadraticBezier(p0, p1, p2, sampleT)
-          val alpha = f * f * 0.78f
-          drawLine(
-            color = colors.neonGreen.copy(alpha = alpha * 0.70f),
-            start = prevPoint,
-            end = pt,
-            strokeWidth = lerp(2.dp.toPx(), 11.dp.toPx(), f),
-            cap = StrokeCap.Round,
-          )
-          drawLine(
-            color = colors.onSurface.copy(alpha = alpha * 0.55f),
-            start = prevPoint,
-            end = pt,
-            strokeWidth = lerp(1.dp.toPx(), 3.5.dp.toPx(), f),
-            cap = StrokeCap.Round,
-          )
-          prevPoint = pt
-        }
-
-        val ballPos = quadraticBezier(p0, p1, p2, tBall)
-        val r = 10.dp.toPx()
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(colors.neonGreen.copy(alpha = 0.55f), Color.Transparent),
-              center = ballPos,
-              radius = r * 2.4f,
-            ),
-          radius = r * 2.4f,
-          center = ballPos,
-        )
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(colors.liveDot, colors.live),
-              center = Offset(ballPos.x - r * 0.25f, ballPos.y - r * 0.25f),
-              radius = r * 1.25f,
-            ),
-          radius = r,
-          center = ballPos,
-        )
-        rotate(degrees = tBall * 680f, pivot = ballPos) {
-          drawArc(
-            color = colors.onSurface.copy(alpha = 0.88f),
-            startAngle = -55f,
-            sweepAngle = 110f,
-            useCenter = false,
-            topLeft = Offset(ballPos.x - r * 0.65f, ballPos.y - r * 0.65f),
-            size = androidx.compose.ui.geometry.Size(r * 1.3f, r * 1.3f),
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
-          )
-        }
-      }
-    }
-
-    // Broadcast Scoreboard Overlay at Bottom with Animated Runs & Wickets Counter
-    Surface(
-      color = colors.surfaceContainer.copy(alpha = 0.92f),
-      border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-    ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+      Box(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentAlignment = Alignment.Center,
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          LiveBadge("LIVE")
-          Text(
-            text = "CRR 9.75  ·  18.4 OV",
-            style = WicketXScoreTypography.ScoreSm,
-            color = colors.neonGreen,
-          )
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "TITANS XI",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = "$animatedRuns / $animatedWickets",
-            style = WicketXScoreTypography.ScoreLg,
-            color = colors.neonGreen,
-          )
-        }
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("OVER:", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-          chips.forEachIndexed { idx, token ->
-            val threshold = idx / chips.size.toFloat()
-            val chipVisible = ((scoreProgress.value - threshold) * 3.5f).coerceIn(0f, 1f)
-            Box(
-              modifier =
-                Modifier.graphicsLayer {
-                  alpha = if (reducedMotion) 1f else chipVisible
-                  val s = if (reducedMotion) 1f else lerp(0.75f, 1f, chipVisible)
-                  scaleX = s
-                  scaleY = s
-                },
-            ) {
-              BallOutcomeChip(token = token)
-            }
-          }
-        }
-      }
-    }
-  }
-}
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val w = size.width
+          val h = size.height
+          if (w <= 1f || h <= 1f) return@Canvas
+          val center = Offset(w * 0.5f, h * 0.5f)
+          val minDim = w.coerceAtMost(h)
 
-@Composable
-private fun CricketUniverseSlideShowcaseOverlay(
-  isActive: Boolean,
-  reducedMotion: Boolean,
-  ambientDrift: Float,
-) {
-  val colors = WicketXThemeTokens.colors
-  val density = LocalDensity.current.density
-  val revealProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
-
-  LaunchedEffect(isActive, reducedMotion) {
-    if (reducedMotion) {
-      revealProgress.snapTo(1f)
-    } else if (isActive) {
-      revealProgress.snapTo(0f)
-      revealProgress.animateTo(1f, tween(durationMillis = 1050, easing = FastOutSlowInEasing))
-    }
-  }
-
-  val p = revealProgress.value
-  val trophyRotationY = if (reducedMotion) 0f else sin(ambientDrift * 2f) * 24f
-
-  Column(
-    modifier = Modifier.fillMaxSize(),
-    verticalArrangement = Arrangement.SpaceBetween,
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    // Top: Rotating 3D-inspired Cricket Trophy + Compact Player Profile Cards
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      // 3D-Rotating Trophy Emblem
-      Surface(
-        shape = CircleShape,
-        color = colors.surfaceContainer.copy(alpha = 0.92f),
-        border = BorderStroke(1.5.dp, colors.premiumGold.copy(alpha = 0.78f)),
-        shadowElevation = 12.dp,
-        modifier =
-          Modifier
-            .size(56.dp)
-            .graphicsLayer {
-              rotationY = trophyRotationY
-              cameraDistance = 12f * density
-              val s = if (reducedMotion) 1f else lerp(0.8f, 1f, (p * 1.8f).coerceIn(0f, 1f))
-              scaleX = s
-              scaleY = s
-              alpha = (p * 2f).coerceIn(0f, 1f)
-            },
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Filled.EmojiEvents,
-            contentDescription = null,
-            tint = colors.premiumGold,
-            modifier = Modifier.size(30.dp),
-          )
-        }
-      }
-
-      // Staggered Mini Player Profile Cards
-      Row(
-        modifier = Modifier.weight(1f),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        val card1Reveal = ((p - 0.10f) * 2.2f).coerceIn(0f, 1f)
-        val card2Reveal = ((p - 0.24f) * 2.2f).coerceIn(0f, 1f)
-        MiniPlayerProfileBadge(
-          name = "A. SHARMA",
-          metric = "AVG 51.4",
-          modifier =
-            Modifier
-              .weight(1f)
-              .graphicsLayer {
-                alpha = if (reducedMotion) 1f else card1Reveal
-                translationY = if (reducedMotion) 0f else (1f - card1Reveal) * 12f * density
-              },
-        )
-        MiniPlayerProfileBadge(
-          name = "R. KHAN",
-          metric = "ECO 6.25",
-          modifier =
-            Modifier
-              .weight(1f)
-              .graphicsLayer {
-                alpha = if (reducedMotion) 1f else card2Reveal
-                translationY = if (reducedMotion) 0f else (1f - card2Reveal) * 12f * density
-              },
-        )
-      }
-    }
-
-    // Bottom: Animated Cricket Statistics Graph + Progressive Leaderboard + WicketX Branding Moment
-    Surface(
-      color = colors.surfaceContainer.copy(alpha = 0.93f),
-      border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
-      shape = RoundedCornerShape(18.dp),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column {
-            Text(
-              text = "STANDINGS & CAREER STATS",
-              style = MaterialTheme.typography.labelSmall,
-              color = colors.neonGreen,
-            )
-            Text(
-              text = "1,482 RUNS  ·  SR 146.8",
-              style = WicketXScoreTypography.ScoreSm,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-
-          // Self-drawing statistics sparkline
-          val fullPath = remember { Path() }
-          val partialPath = remember { Path() }
-          val pathMeasure = remember { PathMeasure() }
-
-          Canvas(modifier = Modifier.width(82.dp).height(24.dp)) {
-            if (size.width <= 1f || size.height <= 1f) return@Canvas
-            val pts =
-              listOf(
-                Offset(0f, size.height * 0.85f),
-                Offset(size.width * 0.25f, size.height * 0.58f),
-                Offset(size.width * 0.50f, size.height * 0.68f),
-                Offset(size.width * 0.75f, size.height * 0.26f),
-                Offset(size.width, size.height * 0.12f),
-              )
-            fullPath.reset()
-            fullPath.moveTo(pts.first().x, pts.first().y)
-            for (i in 1 until pts.size) {
-              fullPath.lineTo(pts[i].x, pts[i].y)
-            }
-            pathMeasure.setPath(fullPath, false)
-            partialPath.reset()
-            pathMeasure.getSegment(0f, pathMeasure.length * p, partialPath, true)
-
+          if (strength > 0.01f) {
+            leftCone.reset()
+            leftCone.moveTo(w * 0.10f, 0f)
+            leftCone.lineTo(w * 0.72f, h * 0.85f)
+            leftCone.lineTo(w * 0.22f, h * 0.90f)
+            leftCone.close()
             drawPath(
-              path = partialPath,
-              color = colors.neonGreen,
-              style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+              path = leftCone,
+              brush =
+                Brush.radialGradient(
+                  colors =
+                    listOf(
+                      colors.onSurface.copy(alpha = 0.22f * strength),
+                      colors.neonGreen.copy(alpha = 0.14f * strength),
+                      Color.Transparent,
+                    ),
+                  center = Offset(w * 0.10f, 0f),
+                  radius = h * 0.95f,
+                ),
             )
-            if (p > 0.08f && pathMeasure.length > 0f) {
-              val headPos = pathMeasure.getPosition(pathMeasure.length * p)
-              drawCircle(color = colors.neonGreen, radius = 3.dp.toPx(), center = headPos)
+
+            rightCone.reset()
+            rightCone.moveTo(w * 0.90f, 0f)
+            rightCone.lineTo(w * 0.78f, h * 0.90f)
+            rightCone.lineTo(w * 0.28f, h * 0.85f)
+            rightCone.close()
+            drawPath(
+              path = rightCone,
+              brush =
+                Brush.radialGradient(
+                  colors =
+                    listOf(
+                      colors.onSurface.copy(alpha = 0.22f * strength),
+                      colors.secondaryGreen.copy(alpha = 0.14f * strength),
+                      Color.Transparent,
+                    ),
+                  center = Offset(w * 0.90f, 0f),
+                  radius = h * 0.95f,
+                ),
+            )
+          }
+
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    colors.neonGreen.copy(alpha = 0.34f * strength),
+                    colors.primaryContainer.copy(alpha = 0.22f * strength),
+                    Color.Transparent,
+                  ),
+                center = center,
+                radius = minDim * 0.50f,
+              ),
+            radius = minDim * 0.50f,
+            center = center,
+          )
+
+          drawCircle(
+            color = colors.neonGreen.copy(alpha = 0.26f * strength),
+            radius = minDim * 0.43f,
+            center = center,
+            style = Stroke(width = 1.4.dp.toPx()),
+          )
+          drawCircle(
+            color = colors.secondaryGreen.copy(alpha = 0.22f * strength),
+            radius = minDim * 0.32f,
+            center = center,
+            style =
+              Stroke(
+                width = 1.2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+              ),
+          )
+
+          val pitchW = minDim * 0.18f
+          val pitchH = minDim * 0.72f
+          drawRoundRect(
+            color = colors.neonGreen.copy(alpha = 0.08f * strength),
+            topLeft = Offset(center.x - pitchW / 2f, center.y - pitchH / 2f),
+            size = Size(pitchW, pitchH),
+            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+          )
+
+          if (!reducedMotion && strength > 0.05f) {
+            StadiumAtmosphericParticles.take(10).forEach { particle ->
+              val py = (((particle.baseYFraction - ambientDrift * 0.03f * particle.speedFactor) % 1f) + 1f) % 1f * h
+              val px = (particle.xFraction * w) + sin(ambientDrift + particle.phase) * 8f
+              drawCircle(
+                color = (if (particle.isGreenAccent) colors.secondaryGreen else colors.onSurface).copy(alpha = 0.30f * strength),
+                radius = particle.radiusDp.dp.toPx(),
+                center = Offset(px, py),
+              )
             }
           }
         }
 
-        LeaderboardPreviewRow(
-          rank = "01",
-          team = "ROYALS XI",
-          stats = "12  ·  +1.64",
-          progress = 0.90f * p,
-          highlight = true,
-        )
-        LeaderboardPreviewRow(
-          rank = "02",
-          team = "STRIKERS",
-          stats = "10  ·  +0.92",
-          progress = 0.70f * ((p - 0.15f) / 0.85f).coerceIn(0f, 1f),
-          highlight = false,
-        )
-
-        // Closing WicketX Branding Signature Strip
-        val brandReveal = ((p - 0.35f) * 1.8f).coerceIn(0f, 1f)
-        Row(
+        Surface(
+          shape = RoundedCornerShape(if (compactHero) 18.dp else 26.dp),
+          color = colors.darkNavy,
+          border = BorderStroke(2.dp, colors.neonGreen.copy(alpha = 0.88f)),
+          shadowElevation = 22.dp,
           modifier =
-            Modifier
-              .fillMaxWidth()
-              .padding(top = 2.dp)
-              .graphicsLayer { alpha = if (reducedMotion) 1f else brandReveal },
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
+            Modifier.graphicsLayer {
+              val logoPop = if (reducedMotion) 1f else lerp(0.80f, 1f, strength)
+              scaleX = logoPop
+              scaleY = logoPop
+              alpha = strength
+              translationY = if (reducedMotion) 0f else sin(ambientDrift) * 3f * density
+            },
         ) {
           Image(
             painter = painterResource(id = R.drawable.wicketx_logo),
@@ -1935,102 +1568,604 @@ private fun CricketUniverseSlideShowcaseOverlay(
             contentScale = ContentScale.Crop,
             modifier =
               Modifier
-                .size(16.dp)
-                .clip(RoundedCornerShape(4.dp)),
+                .size(if (compactHero) 62.dp else 96.dp)
+                .clip(RoundedCornerShape(if (compactHero) 18.dp else 26.dp)),
           )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = "POWERED BY WICKETX",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.neonGreen,
-          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(if (compactHero) 6.dp else 10.dp))
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(if (compactHero) 6.dp else 8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        WelcomePillarChip(
+          label = stringResource(id = R.string.onboarding_slide1_pill_live),
+          isLiveAccent = true,
+          icon = Icons.Filled.Bolt,
+          accentColor = colors.live,
+          compact = compactHero,
+        )
+        WelcomePillarChip(
+          label = stringResource(id = R.string.onboarding_slide1_pill_contests),
+          isLiveAccent = false,
+          icon = Icons.Filled.EmojiEvents,
+          accentColor = colors.neonGreen,
+          compact = compactHero,
+        )
+        WelcomePillarChip(
+          label = stringResource(id = R.string.onboarding_slide1_pill_community),
+          isLiveAccent = false,
+          icon = Icons.Filled.Groups,
+          accentColor = colors.secondaryGreen,
+          compact = compactHero,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun WelcomePillarChip(
+  label: String,
+  isLiveAccent: Boolean,
+  icon: ImageVector,
+  accentColor: Color,
+  compact: Boolean = false,
+) {
+  val colors = WicketXThemeTokens.colors
+  Surface(
+    color = colors.darkNavy.copy(alpha = 0.92f),
+    shape = RoundedCornerShape(999.dp),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color = if (isLiveAccent) colors.live.copy(alpha = 0.72f) else accentColor.copy(alpha = 0.45f),
+      ),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier =
+        Modifier.padding(
+          horizontal = if (compact) 9.dp else 12.dp,
+          vertical = if (compact) 4.dp else 7.dp,
+        ),
+    ) {
+      if (isLiveAccent) {
+        Box(
+          modifier =
+            Modifier
+              .size(7.dp)
+              .clip(CircleShape)
+              .background(colors.live),
+        )
+      } else {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = accentColor,
+          modifier = Modifier.size(if (compact) 12.dp else 14.dp),
+        )
+      }
+      Text(
+        text = label,
+        style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+/**
+ * Screen 2 Hero: Play Smart
+ * Features:
+ * - Live Score & Ball-by-Ball Updates (#B91A24 live accent ONLY on the live indicator)
+ * - Player Statistics & Performance
+ * - Match Insights & Analytics
+ * Strictly NO team names, NO match schedules, and NO match photographs.
+ */
+@Composable
+private fun PlaySmartAnalyticsHero(
+  isActive: Boolean,
+  reducedMotion: Boolean,
+  ambientDrift: Float,
+) {
+  val colors = WicketXThemeTokens.colors
+  val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+  LaunchedEffect(isActive, reducedMotion) {
+    if (reducedMotion) {
+      reveal.snapTo(1f)
+    } else if (isActive) {
+      reveal.snapTo(0f)
+      reveal.animateTo(1f, tween(durationMillis = 950, easing = FastOutSlowInEasing))
+    }
+  }
+
+  val p = reveal.value
+  val deliveryChips = listOf("4", "1", "6", "W", "2")
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val compactHero = maxHeight < 210.dp
+
+    Column(
+      modifier = Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+      // Abstract Live Ball-by-Ball Telemetry Card (No team names, no match schedules, no photos)
+      Surface(
+        color = colors.darkNavy.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.40f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compactHero) 4.dp else 10.dp),
+          verticalArrangement = Arrangement.spacedBy(if (compactHero) 2.dp else 8.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            LiveBadge("LIVE")
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(if (compactHero) 3.dp else 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              deliveryChips.forEachIndexed { idx, token ->
+                val threshold = idx / deliveryChips.size.toFloat()
+                val chipVisible = ((p - threshold) * 3.2f).coerceIn(0f, 1f)
+                val baseChipScale = if (compactHero) 0.82f else 1f
+                Box(
+                  modifier =
+                    Modifier.graphicsLayer {
+                      val alphaVal = if (reducedMotion) 1f else chipVisible
+                      val scaleVal = (if (reducedMotion) 1f else lerp(0.75f, 1f, chipVisible)) * baseChipScale
+                      alpha = alphaVal
+                      scaleX = scaleVal
+                      scaleY = scaleVal
+                    },
+                ) {
+                  BallOutcomeChip(token = token)
+                }
+              }
+            }
+          }
+
+          if (!compactHero) {
+            // Abstract Momentum Spline & Pitch Radar Curve (Canvas only)
+            val fullPath = remember { Path() }
+            val partialPath = remember { Path() }
+            val pathMeasure = remember { PathMeasure() }
+
+            Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+              val w = size.width
+              val h = size.height
+              if (w <= 1f || h <= 1f) return@Canvas
+
+              for (i in 1..3) {
+                val y = h * (i / 4f)
+                drawLine(
+                  color = colors.outlineVariant.copy(alpha = 0.45f),
+                  start = Offset(0f, y),
+                  end = Offset(w, y),
+                  strokeWidth = 1.dp.toPx(),
+                )
+              }
+
+              val pts =
+                listOf(
+                  Offset(0f, h * 0.82f),
+                  Offset(w * 0.18f, h * 0.62f),
+                  Offset(w * 0.36f, h * 0.70f),
+                  Offset(w * 0.56f, h * 0.34f),
+                  Offset(w * 0.78f, h * 0.42f),
+                  Offset(w, h * 0.14f),
+                )
+              fullPath.reset()
+              fullPath.moveTo(pts.first().x, pts.first().y)
+              for (i in 1 until pts.size) {
+                val prev = pts[i - 1]
+                val curr = pts[i]
+                val midX = (prev.x + curr.x) / 2f
+                fullPath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+              }
+              pathMeasure.setPath(fullPath, false)
+              partialPath.reset()
+              pathMeasure.getSegment(0f, pathMeasure.length * p, partialPath, true)
+
+              drawPath(
+                path = partialPath,
+                brush = Brush.horizontalGradient(listOf(colors.neonGreen, colors.secondaryGreen)),
+                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+              )
+
+              if (p > 0.08f && pathMeasure.length > 0f) {
+                val headPos = pathMeasure.getPosition(pathMeasure.length * p)
+                drawCircle(
+                  color = colors.secondaryGreen.copy(alpha = 0.28f),
+                  radius = 7.dp.toPx(),
+                  center = headPos,
+                )
+                drawCircle(
+                  color = colors.neonGreen,
+                  radius = 3.5.dp.toPx(),
+                  center = headPos,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(if (compactHero) 3.dp else 8.dp))
+
+      // 3 Core Play Smart Capabilities
+      Column(
+        verticalArrangement = Arrangement.spacedBy(if (compactHero) 3.dp else 8.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        SmartFeatureRow(
+          title = stringResource(id = R.string.onboarding_slide2_feat_live),
+          icon = Icons.Filled.Bolt,
+          accentColor = colors.live,
+          isLiveAccent = true,
+          progress = ((p - 0.05f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          ambientDrift = ambientDrift,
+          compact = compactHero,
+        )
+        SmartFeatureRow(
+          title = stringResource(id = R.string.onboarding_slide2_feat_stats),
+          icon = Icons.Filled.QueryStats,
+          accentColor = colors.neonGreen,
+          isLiveAccent = false,
+          progress = ((p - 0.18f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          ambientDrift = ambientDrift,
+          compact = compactHero,
+        )
+        SmartFeatureRow(
+          title = stringResource(id = R.string.onboarding_slide2_feat_insights),
+          icon = Icons.Filled.AutoGraph,
+          accentColor = colors.secondaryGreen,
+          isLiveAccent = false,
+          progress = ((p - 0.30f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          ambientDrift = ambientDrift,
+          compact = compactHero,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SmartFeatureRow(
+  title: String,
+  icon: ImageVector,
+  accentColor: Color,
+  isLiveAccent: Boolean,
+  progress: Float,
+  reducedMotion: Boolean,
+  ambientDrift: Float,
+  compact: Boolean = false,
+) {
+  val colors = WicketXThemeTokens.colors
+  val density = LocalDensity.current.density
+  val barRatio =
+    if (isLiveAccent) {
+      0.86f
+    } else if (reducedMotion) {
+      0.74f
+    } else {
+      0.72f + (sin(ambientDrift) * 0.06f)
+    }
+
+  Surface(
+    color = colors.darkNavy.copy(alpha = 0.88f),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color = if (isLiveAccent) colors.live.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.32f),
+      ),
+    shape = RoundedCornerShape(12.dp),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+          val vis = if (reducedMotion) 1f else progress
+          alpha = vis
+          translationY = if (reducedMotion) 0f else (1f - vis) * 10f * density
+        },
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 3.dp else 9.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = accentColor.copy(alpha = 0.16f),
+        modifier = Modifier.size(if (compact) 20.dp else 30.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          if (isLiveAccent) {
+            Box(
+              modifier =
+                Modifier
+                  .size(if (compact) 8.dp else 10.dp)
+                  .clip(CircleShape)
+                  .background(colors.live),
+            )
+          } else {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = accentColor,
+              modifier = Modifier.size(if (compact) 13.dp else 16.dp),
+            )
+          }
+        }
+      }
+
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+      ) {
+        Text(
+          text = title,
+          style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (!compact) {
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(colors.outlineVariant),
+          ) {
+            Box(
+              modifier =
+                Modifier
+                  .fillMaxHeight()
+                  .fillMaxWidth((barRatio * (if (reducedMotion) 1f else progress)).coerceIn(0f, 1f))
+                  .clip(CircleShape)
+                  .background(if (isLiveAccent) colors.live else accentColor),
+            )
+          }
         }
       }
     }
   }
 }
 
+/**
+ * Screen 3 Hero: Be a Part of WicketX Community
+ * Highlights Exciting Rewards, Fantasy Leagues, and Active Community.
+ * Strictly uses #22C55E / #4AE176 / #0B1220 palette (no #B91A24 red).
+ */
 @Composable
-private fun MiniPlayerProfileBadge(
-  name: String,
-  metric: String,
-  modifier: Modifier = Modifier,
+private fun WicketXCommunityHero(
+  isActive: Boolean,
+  reducedMotion: Boolean,
+  ambientDrift: Float,
 ) {
   val colors = WicketXThemeTokens.colors
-  Surface(
-    color = colors.surfaceContainer.copy(alpha = 0.90f),
-    border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.35f)),
-    shape = RoundedCornerShape(14.dp),
-    modifier = modifier,
-  ) {
+  val reveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+  LaunchedEffect(isActive, reducedMotion) {
+    if (reducedMotion) {
+      reveal.snapTo(1f)
+    } else if (isActive) {
+      reveal.snapTo(0f)
+      reveal.animateTo(1f, tween(durationMillis = 950, easing = FastOutSlowInEasing))
+    }
+  }
+
+  val p = reveal.value
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val compactHero = maxHeight < 210.dp
+
     Column(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+      modifier = Modifier.fillMaxSize(),
+      verticalArrangement = Arrangement.SpaceBetween,
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Text(
-        text = name,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-      )
-      Text(
-        text = metric,
-        style = WicketXScoreTypography.ScoreSm,
-        color = colors.neonGreen,
-        maxLines = 1,
-      )
+      // Connected Cricket Community Crest & Orbiting Network Nodes
+      Box(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+      ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val w = size.width
+          val h = size.height
+          if (w <= 1f || h <= 1f) return@Canvas
+          val center = Offset(w * 0.5f, h * 0.5f)
+          val radius = w.coerceAtMost(h) * 0.40f
+
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    colors.neonGreen.copy(alpha = 0.28f * p),
+                    colors.secondaryGreen.copy(alpha = 0.12f * p),
+                    Color.Transparent,
+                  ),
+                center = center,
+                radius = radius * 1.35f,
+              ),
+            radius = radius * 1.35f,
+            center = center,
+          )
+
+          drawCircle(
+            color = colors.neonGreen.copy(alpha = 0.34f * p),
+            radius = radius,
+            center = center,
+            style = Stroke(width = 1.5.dp.toPx()),
+          )
+          drawCircle(
+            color = colors.secondaryGreen.copy(alpha = 0.25f * p),
+            radius = radius * 0.68f,
+            center = center,
+            style =
+              Stroke(
+                width = 1.2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+              ),
+          )
+
+          val nodeCount = 6
+          for (i in 0 until nodeCount) {
+            val baseAngle = (i * (2.0 * PI / nodeCount)).toFloat()
+            val angle = baseAngle + (if (reducedMotion) 0f else ambientDrift * 0.4f)
+            val nodePos = Offset(center.x + cos(angle) * radius, center.y + sin(angle) * radius)
+            drawLine(
+              color = colors.neonGreen.copy(alpha = 0.20f * p),
+              start = center,
+              end = nodePos,
+              strokeWidth = 1.dp.toPx(),
+            )
+            drawCircle(
+              color = if (i % 2 == 0) colors.neonGreen else colors.secondaryGreen,
+              radius = (if (compactHero) 3.dp else 4.5.dp).toPx() * p,
+              center = nodePos,
+            )
+          }
+        }
+
+        Surface(
+          shape = CircleShape,
+          color = colors.darkNavy,
+          border = BorderStroke(1.8.dp, colors.neonGreen.copy(alpha = 0.85f)),
+          shadowElevation = 16.dp,
+          modifier =
+            Modifier
+              .size(if (compactHero) 40.dp else 66.dp)
+              .graphicsLayer {
+                val s = if (reducedMotion) 1f else lerp(0.80f, 1f, p)
+                scaleX = s
+                scaleY = s
+                alpha = p
+              },
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.EmojiEvents,
+              contentDescription = null,
+              tint = colors.secondaryGreen,
+              modifier = Modifier.size(if (compactHero) 22.dp else 34.dp),
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(if (compactHero) 4.dp else 8.dp))
+
+      // 3 Community & League Pillars
+      Column(
+        verticalArrangement = Arrangement.spacedBy(if (compactHero) 4.dp else 8.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        CommunityHighlightRow(
+          title = stringResource(id = R.string.onboarding_slide3_feat_rewards),
+          icon = Icons.Filled.CardGiftcard,
+          accentColor = colors.neonGreen,
+          progress = ((p - 0.05f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          compact = compactHero,
+        )
+        CommunityHighlightRow(
+          title = stringResource(id = R.string.onboarding_slide3_feat_fantasy),
+          icon = Icons.Filled.Leaderboard,
+          accentColor = colors.secondaryGreen,
+          progress = ((p - 0.18f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          compact = compactHero,
+        )
+        CommunityHighlightRow(
+          title = stringResource(id = R.string.onboarding_slide3_feat_community),
+          icon = Icons.Filled.Groups,
+          accentColor = colors.neonGreen,
+          progress = ((p - 0.30f) * 2f).coerceIn(0f, 1f),
+          reducedMotion = reducedMotion,
+          compact = compactHero,
+        )
+      }
     }
   }
 }
 
 @Composable
-private fun LeaderboardPreviewRow(
-  rank: String,
-  team: String,
-  stats: String,
+private fun CommunityHighlightRow(
+  title: String,
+  icon: ImageVector,
+  accentColor: Color,
   progress: Float,
-  highlight: Boolean,
+  reducedMotion: Boolean,
+  compact: Boolean = false,
 ) {
   val colors = WicketXThemeTokens.colors
-  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  val density = LocalDensity.current.density
+  Surface(
+    color = colors.darkNavy.copy(alpha = 0.90f),
+    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+    shape = RoundedCornerShape(12.dp),
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+          val vis = if (reducedMotion) 1f else progress
+          alpha = vis
+          translationY = if (reducedMotion) 0f else (1f - vis) * 10f * density
+        },
+  ) {
     Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 5.dp else 9.dp),
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          text = rank,
-          style = WicketXScoreTypography.ScoreSm,
-          color = if (highlight) colors.neonGreen else colors.onSurfaceVariant,
-        )
-        Text(
-          text = team,
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+      Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = colors.primaryContainer.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+        modifier = Modifier.size(if (compact) 22.dp else 32.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(if (compact) 13.dp else 17.dp),
+          )
+        }
       }
       Text(
-        text = stats,
-        style = WicketXScoreTypography.ScoreSm,
-        color = if (highlight) colors.neonGreen else colors.onSurfaceVariant,
+        text = title,
+        style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
-    }
-    Box(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .height(3.dp)
-          .clip(CircleShape)
-          .background(colors.outlineVariant),
-    ) {
       Box(
         modifier =
           Modifier
-            .fillMaxHeight()
-            .fillMaxWidth(progress.coerceIn(0f, 1f))
+            .size(if (compact) 6.dp else 8.dp)
             .clip(CircleShape)
-            .background(if (highlight) colors.neonGreen else colors.secondaryGreen.copy(alpha = 0.65f)),
+            .background(accentColor),
       )
     }
   }
@@ -2047,7 +2182,7 @@ private fun WelcomeShowcasePreview() {
   }
 }
 
-@Preview(showBackground = true, name = "Onboarding Slide 1 - Welcome")
+@Preview(showBackground = true, name = "Onboarding Slide 1 - Welcome to WicketX")
 @Composable
 private fun OnboardingSlide1Preview() {
   WicketXTheme {
@@ -2059,7 +2194,7 @@ private fun OnboardingSlide1Preview() {
   }
 }
 
-@Preview(showBackground = true, name = "Onboarding Slide 2 - Live")
+@Preview(showBackground = true, name = "Onboarding Slide 2 - Play Smart")
 @Composable
 private fun OnboardingSlide2Preview() {
   WicketXTheme {
@@ -2071,7 +2206,7 @@ private fun OnboardingSlide2Preview() {
   }
 }
 
-@Preview(showBackground = true, name = "Onboarding Slide 3 - Universe")
+@Preview(showBackground = true, name = "Onboarding Slide 3 - WicketX Community")
 @Composable
 private fun OnboardingSlide3Preview() {
   WicketXTheme {
