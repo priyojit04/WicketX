@@ -5,6 +5,7 @@ import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchPlayerSlot
 import com.example.data.model.ModerationReport
+import com.example.data.model.PaginatedLiveMatches
 import com.example.data.model.PaymentTransaction
 import com.example.data.model.PlayerIdCodec
 import com.example.data.model.PlayerProfileRecord
@@ -88,6 +89,47 @@ class WicketXRepository(
       .catch { error ->
         logPublicSnapshotError(error, OperationType.LIST, "players")
         emit(emptyList())
+      }
+  }
+
+  fun observePublicMatches(limitCount: Long = 100L): Flow<List<LocalMatchRecord>> {
+    val boundedLimit = limitCount.coerceIn(1L, 500L)
+    val queryRef =
+      db.collection("matches")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(boundedLimit)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(LocalMatchRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .distinctBy { it.id }
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "matches")
+        emit(emptyList())
+      }
+  }
+
+  fun observeLiveMatchesPaginated(limitCount: Long = 20L): Flow<PaginatedLiveMatches> {
+    val boundedLimit = limitCount.coerceIn(1L, 500L)
+    val queryRef =
+      db.collection("matches")
+        .whereEqualTo("status", "live")
+        .limit(boundedLimit)
+    return queryRef.snapshots()
+      .map { snap ->
+        val items =
+          snap.toObjects(LocalMatchRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .distinctBy { it.id }
+            .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+        PaginatedLiveMatches(
+          matches = items,
+          pageLimit = boundedLimit,
+          hasMore = snap.size() >= boundedLimit,
+        )
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "matches")
+        emit(PaginatedLiveMatches(matches = emptyList(), pageLimit = boundedLimit, hasMore = false))
       }
   }
 
@@ -1213,23 +1255,39 @@ class WicketXRepository(
     teamAName: String,
     teamBName: String,
     rosterPlayers: List<MatchPlayerSlot>,
+    creatorName: String = "",
+    initialStatus: String = "live",
   ): Result<String> {
-    var path = "users/unknown/local_matches"
+    var path = "matches"
     return try {
       val uid = requireUserId()
-      val docRef = db.collection("users").document(uid).collection("local_matches").document()
+      val docRef = db.collection("matches").document()
       path = docRef.path
+      val cleanTeamA = teamAName.trim().ifEmpty { "Team A" }.take(40)
+      val cleanTeamB = teamBName.trim().ifEmpty { "Team B" }.take(40)
+      val cleanTitle = matchTitle.trim().ifEmpty { "$cleanTeamA vs $cleanTeamB" }.take(100)
+      val cleanVenue = venue.trim().ifEmpty { "Local Ground" }.take(80)
+      val cleanCreator =
+        creatorName.trim()
+          .ifEmpty { auth.currentUser?.displayName?.trim().orEmpty() }
+          .ifEmpty { "WicketX Scorer" }
+          .take(80)
+      val safeStatus = if (initialStatus == "upcoming") "upcoming" else "live"
+      val initialSummary =
+        if (safeStatus == "upcoming") "Scheduled fixture"
+        else "1st innings in progress"
       val boundedRoster = rosterPlayers.take(22).map { it.toFirestoreMap() }
       val payload =
         mapOf(
           "userId" to uid,
-          "matchTitle" to matchTitle.trim().take(100),
+          "creatorName" to cleanCreator,
+          "matchTitle" to cleanTitle,
           "tournamentName" to tournamentName.trim().take(80),
           "tournamentId" to tournamentId.trim().take(128),
-          "venue" to venue.trim().take(80),
+          "venue" to cleanVenue,
           "totalOvers" to totalOvers.coerceIn(1, 50).toLong(),
-          "teamAName" to teamAName.trim().take(40),
-          "teamBName" to teamBName.trim().take(40),
+          "teamAName" to cleanTeamA,
+          "teamBName" to cleanTeamB,
           "battingTeamIndex" to 1L,
           "inningsNumber" to 1L,
           "teamARuns" to 0L,
@@ -1241,8 +1299,8 @@ class WicketXRepository(
           "recentBalls" to emptyList<String>(),
           "rosterPlayers" to boundedRoster,
           "statsSynced" to false,
-          "status" to "live",
-          "resultText" to "1st innings in progress",
+          "status" to safeStatus,
+          "resultText" to initialSummary,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -1257,11 +1315,13 @@ class WicketXRepository(
   }
 
   suspend fun updateLocalMatch(record: LocalMatchRecord): Result<Unit> {
-    var path = "users/unknown/local_matches/${record.id}"
+    var path = "matches/${record.id}"
     return try {
-      val uid = requireUserId()
+      requireUserId()
       require(record.id.isNotBlank()) { "Match ID required" }
-      val docRef = db.collection("users").document(uid).collection("local_matches").document(record.id)
+      val safeStatus =
+        record.status.takeIf { it in setOf("live", "upcoming", "completed", "abandoned") } ?: "live"
+      val docRef = db.collection("matches").document(record.id)
       path = docRef.path
       docRef.update(
         mapOf(
@@ -1276,7 +1336,7 @@ class WicketXRepository(
           "recentBalls" to record.recentBalls.takeLast(18),
           "rosterPlayers" to record.rosterPlayers.take(22).map { it.toFirestoreMap() },
           "statsSynced" to record.statsSynced,
-          "status" to record.status,
+          "status" to safeStatus,
           "resultText" to record.resultText.take(140),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -1368,10 +1428,10 @@ class WicketXRepository(
   }
 
   suspend fun deleteLocalMatch(matchId: String): Result<Unit> {
-    var path = "users/unknown/local_matches/$matchId"
+    var path = "matches/$matchId"
     return try {
-      val uid = requireUserId()
-      val docRef = db.collection("users").document(uid).collection("local_matches").document(matchId)
+      requireUserId()
+      val docRef = db.collection("matches").document(matchId)
       path = docRef.path
       docRef.delete().await()
       Result.success(Unit)

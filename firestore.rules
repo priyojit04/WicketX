@@ -173,6 +173,7 @@ service cloud.firestore {
 
     function isValidLocalMatch(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('creatorName' in data) || (data.creatorName is string && data.creatorName.size() <= 80)) &&
              data.matchTitle is string && data.matchTitle.size() >= 1 && data.matchTitle.size() <= 100 &&
              (!('tournamentName' in data) || (data.tournamentName is string && data.tournamentName.size() <= 80)) &&
              (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 128)) &&
@@ -192,7 +193,7 @@ service cloud.firestore {
              (data.recentBalls.size() == 0 || data.recentBalls[0] is string) &&
              (!('rosterPlayers' in data) || (data.rosterPlayers is list && data.rosterPlayers.size() <= 22 && (data.rosterPlayers.size() == 0 || data.rosterPlayers[0] is map))) &&
              (!('statsSynced' in data) || data.statsSynced is bool) &&
-             data.status in ['live', 'completed'] &&
+             data.status in ['live', 'upcoming', 'completed', 'abandoned'] &&
              data.resultText is string && data.resultText.size() <= 140 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
@@ -332,6 +333,39 @@ service cloud.firestore {
                      );
     }
 
+    // Centralized global matches directory (guests & all users share one feed; authenticated creators & admins write)
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if true;
+      allow create: if isValidId(matchId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'matchTitle', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'status', 'resultText', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'creatorName', 'matchTitle', 'tournamentName', 'tournamentId', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'rosterPlayers', 'statsSynced', 'status', 'resultText', 'createdAt', 'updatedAt']) &&
+                       isValidLocalMatch(incoming());
+      allow update: if isValidId(matchId) &&
+                       isSignedIn() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLocalMatch(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().userId == request.auth.uid &&
+                           !(existing().status in ['completed', 'abandoned']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets',
+                             'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls',
+                             'recentBalls', 'rosterPlayers', 'statsSynced', 'status', 'resultText', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isValidId(matchId) && (
+                       isAdmin() ||
+                       (isSignedIn() && existing().userId == request.auth.uid)
+                     );
+    }
+
     // Moderation reports: signed-in users submit; admins read, resolve, or dismiss
     match /moderation_reports/{reportId} {
       allow get, list: if isAdmin();
@@ -462,7 +496,7 @@ service cloud.firestore {
                          (
                            isAdmin() ||
                            (
-                             existing().status != 'completed' &&
+                             !(existing().status in ['completed', 'abandoned']) &&
                              incoming().diff(existing()).affectedKeys().hasOnly([
                                'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets',
                                'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls',

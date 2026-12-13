@@ -257,6 +257,7 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
+        "creatorName": { "type": "string" },
         "matchTitle": { "type": "string" },
         "tournamentName": { "type": "string" },
         "tournamentId": { "type": "string" },
@@ -275,7 +276,7 @@
         "recentBalls": { "type": "array" },
         "rosterPlayers": { "type": "array" },
         "statsSynced": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["live", "completed"] },
+        "status": { "type": "string", "enum": ["live", "upcoming", "completed", "abandoned"] },
         "resultText": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
@@ -337,7 +338,11 @@
     },
     "/users/{userId}/local_matches/{matchId}": {
       "schema": { "$ref": "#/entities/LocalMatchRecord" },
-      "description": "Per-user interactive club and tournament cricket match scoring records."
+      "description": "Legacy per-user interactive club and tournament cricket match scoring records."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/LocalMatchRecord" },
+      "description": "Centralized publicly readable global cricket match feed created and scored by authenticated users."
     }
   }
 }

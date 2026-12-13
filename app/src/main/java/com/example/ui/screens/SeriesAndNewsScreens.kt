@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +23,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,12 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.CricketMatch
+import com.example.data.model.LocalMatchRecord
 import com.example.data.model.NewsArticle
 import com.example.data.model.TeamRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
+import com.example.ui.components.LiveBadge
+import com.example.ui.components.PinScoreButton
 import com.example.ui.components.TeamCrestBadge
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
@@ -90,14 +100,15 @@ fun SeriesTabScreen(
   onCreateTeam: (name: String, shortCode: String, city: String, captainName: String) -> Unit = { _, _, _, _ -> },
   onRegisterTeamInTournament: (tournamentId: String, team: TeamRecord) -> Unit = { _, _ -> },
   onPlayTournamentMatch: (tournamentName: String, tournamentId: String) -> Unit = { _, _ -> },
+  onOpenMatchCentre: (CricketMatch) -> Unit = {},
 ) {
   val colors = WicketXThemeTokens.colors
   var selectedId by rememberSaveable(initialSeriesId) {
-    mutableStateOf(initialSeriesId ?: CricketCatalogData.seriesList.first().id)
+    mutableStateOf(initialSeriesId)
   }
-  val activeSeries =
-    CricketCatalogData.seriesList.firstOrNull { it.id == selectedId }
-      ?: CricketCatalogData.seriesList.first()
+  val activeTournament =
+    dashboard.publicTournaments.firstOrNull { it.id == selectedId }
+      ?: dashboard.publicTournaments.firstOrNull()
 
   var showCreateTournamentDialog by remember { mutableStateOf(false) }
   var showCreateTeamDialog by remember { mutableStateOf(false) }
@@ -417,150 +428,6 @@ fun SeriesTabScreen(
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       item {
-        Text(
-          text = "Series & Points Tables",
-          style = MaterialTheme.typography.headlineLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      }
-
-      item {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items(CricketCatalogData.seriesList) { series ->
-            val selected = series.id == activeSeries.id
-            FilterChip(
-              selected = selected,
-              onClick = { selectedId = series.id },
-              label = { Text("${series.name} (${series.formatTag})", style = MaterialTheme.typography.labelLarge) },
-              colors =
-                FilterChipDefaults.filterChipColors(
-                  selectedContainerColor = colors.neonGreen,
-                  selectedLabelColor = colors.onNeonGreen,
-                  containerColor = colors.pitchBlack,
-                  labelColor = colors.onSurfaceVariant,
-                ),
-              border =
-                FilterChipDefaults.filterChipBorder(
-                  enabled = true,
-                  selected = selected,
-                  borderColor = colors.outlineVariant,
-                  selectedBorderColor = colors.neonGreen,
-                ),
-              modifier = Modifier.testTag("series_chip_${series.id}"),
-            )
-          }
-        }
-      }
-
-      item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-          border = BorderStroke(1.dp, colors.outlineVariant),
-          shape = MaterialTheme.shapes.large,
-        ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = activeSeries.name,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
-                Text(
-                  text = activeSeries.formatTag,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = colors.onPrimaryContainer,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-              }
-            }
-            Text(
-              text = activeSeries.seasonSummary,
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.onSurfaceVariant,
-            )
-            Text(
-              text = activeSeries.fixtureNote,
-              style = MaterialTheme.typography.labelLarge,
-              color = colors.neonGreen,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-              onClick = { onPlayTournamentMatch(activeSeries.name, activeSeries.id) },
-              colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("series_play_tournament_button"),
-            ) {
-              Icon(Icons.Filled.SportsCricket, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(8.dp))
-              Text(
-                text = stringResource(id = R.string.play_tournament_match),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-        }
-      }
-
-      item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-          border = BorderStroke(1.dp, colors.outlineVariant),
-          shape = MaterialTheme.shapes.large,
-        ) {
-          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-              text = "Standings",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Row(modifier = Modifier.fillMaxWidth()) {
-              Text("#", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.4f))
-              Text("Team", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1.8f))
-              Text("P", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.5f))
-              Text("W", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.5f))
-              Text("L", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.5f))
-              Text("Pts", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.6f))
-              Text("NRR", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1.0f))
-            }
-            HorizontalDivider(color = colors.outlineVariant)
-            activeSeries.standings.forEach { row ->
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text("${row.position}", style = WicketXScoreTypography.ScoreSm, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.4f))
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  modifier = Modifier.weight(1.8f),
-                ) {
-                  TeamCrestBadge(shortCode = row.teamCode, tintKey = row.tintKey, size = 24.dp)
-                  Text(row.teamCode, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                }
-                Text("${row.played}", style = WicketXScoreTypography.ScoreSm, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.5f))
-                Text("${row.won}", style = WicketXScoreTypography.ScoreSm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(0.5f))
-                Text("${row.lost}", style = WicketXScoreTypography.ScoreSm, color = colors.onSurfaceVariant, modifier = Modifier.weight(0.5f))
-                Text("${row.points}", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.6f))
-                Text(row.nrr, style = WicketXScoreTypography.ScoreSm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1.0f))
-              }
-              HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-            }
-          }
-        }
-      }
-
-      // Community Public Tournaments & Club Organizer Actions
-      item {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -570,9 +437,10 @@ fun SeriesTabScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.neonGreen)
               Text(
-                text = "Community Tournaments (${dashboard.publicTournaments.size})",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "Global Tournaments (${dashboard.publicTournaments.size})",
+                style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("series_tournaments_heading"),
               )
             }
           }
@@ -602,19 +470,135 @@ fun SeriesTabScreen(
         }
       }
 
+      if (activeTournament != null) {
+        item {
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(dashboard.publicTournaments, key = { "chip_${it.id}" }) { tournament ->
+              val selected = tournament.id == activeTournament.id
+              FilterChip(
+                selected = selected,
+                onClick = { selectedId = tournament.id },
+                label = { Text("${tournament.name} (${tournament.formatTag})", style = MaterialTheme.typography.labelLarge) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.neonGreen,
+                    selectedLabelColor = colors.onNeonGreen,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = colors.outlineVariant,
+                    selectedBorderColor = colors.neonGreen,
+                  ),
+                modifier = Modifier.testTag("series_chip_${tournament.id}"),
+              )
+            }
+          }
+        }
+
+        item {
+          val tournamentMatches =
+            remember(dashboard.publicMatches, activeTournament.id, activeTournament.name) {
+              dashboard.publicMatches.filter { it.belongsToTournament(activeTournament) }.distinctBy { it.id }
+            }
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = activeTournament.name,
+                  style = MaterialTheme.typography.headlineMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                  Text(
+                    text = activeTournament.formatTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+              Text(
+                text = activeTournament.seasonSummary.ifBlank {
+                  "${activeTournament.venue.ifBlank { "Open Ground" }} · ${activeTournament.registeredTeamIds.size}/${activeTournament.maxTeams} Teams"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+              )
+              Text(
+                text = "${tournamentMatches.size} match(es) played · Status: ${activeTournament.status.uppercase()}",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.neonGreen,
+              )
+              if (tournamentMatches.isNotEmpty()) {
+                HorizontalDivider(color = colors.outlineVariant)
+                tournamentMatches.forEach { match ->
+                  TournamentAssociatedMatchRow(
+                    record = match,
+                    onClick = { onOpenMatchCentre(match.toCricketMatch()) },
+                    modifier = Modifier.testTag("series_active_match_${match.id}"),
+                  )
+                }
+              }
+              if (activeTournament.status != "suspended" && !activeTournament.moderated) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                  onClick = { onPlayTournamentMatch(activeTournament.name, activeTournament.id) },
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("series_play_tournament_button"),
+                ) {
+                  Icon(Icons.Filled.SportsCricket, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    text = stringResource(id = R.string.play_tournament_match),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
       if (dashboard.publicTournaments.isEmpty()) {
         item {
           Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("series_empty_tournaments_card"),
             colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
             border = BorderStroke(1.dp, colors.outlineVariant),
           ) {
-            Text(
-              text = "No community tournaments published yet. Sign in and tap Create Tournament to host the first cup!",
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.onSurfaceVariant,
-              modifier = Modifier.padding(16.dp),
-            )
+            Column(
+              modifier = Modifier.padding(18.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = "0 public tournaments in the database",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "No tournaments exist yet. Tap Create Tournament to publish a cup visible to every WicketX user.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+              )
+            }
           }
         }
       } else {
@@ -761,6 +745,442 @@ fun SeriesTabScreen(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TournamentDetailsScreen(
+  tournament: TournamentRecord,
+  dashboard: WicketXUserDashboard,
+  onOpenMatchCentre: (CricketMatch) -> Unit,
+  onTogglePin: (String) -> Unit = {},
+  onPlayTournamentMatch: (String, String) -> Unit = { _, _ -> },
+  onAttemptRegisterTeam: (String) -> Unit = {},
+  onBack: () -> Unit,
+) {
+  BackHandler(onBack = onBack)
+
+  val colors = WicketXThemeTokens.colors
+  val isSuspended = tournament.moderated || tournament.status == "suspended"
+  val associatedMatches =
+    remember(dashboard.publicMatches, tournament.id, tournament.name) {
+      dashboard.publicMatches
+        .filter { it.belongsToTournament(tournament) }
+        .distinctBy { it.id }
+    }
+
+  Box(
+    modifier = Modifier.fillMaxSize(),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .widthIn(max = 760.dp)
+          .fillMaxSize(),
+    ) {
+      Surface(color = colors.pitchBlack) {
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            IconButton(
+              onClick = onBack,
+              modifier = Modifier.size(48.dp).testTag("tournament_details_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(id = R.string.cd_back),
+                tint = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Column {
+              Text(
+                text = stringResource(id = R.string.tournament_details_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.neonGreen,
+              )
+              Text(
+                text = tournament.name,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("tournament_details_title_text"),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(6.dp)) {
+              Text(
+                text = tournament.formatTag,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+            Surface(
+              color = if (isSuspended) colors.warning.copy(alpha = 0.2f) else colors.primaryContainer,
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = tournament.status.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSuspended) colors.warning else colors.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+      }
+
+      LazyColumn(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .testTag("tournament_details_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("tournament_details_info_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, if (isSuspended) colors.warning else colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.neonGreen)
+                Text(
+                  text = tournament.name,
+                  style = MaterialTheme.typography.headlineMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+
+              if (tournament.seasonSummary.isNotBlank()) {
+                Text(
+                  text = tournament.seasonSummary,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.onSurfaceVariant,
+                )
+              }
+
+              HorizontalDivider(color = colors.outlineVariant)
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.Person, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                Text(
+                  text = "Organizer: ${tournament.organizerName.ifBlank { "WicketX Member" }}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.LocationOn, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                Text(
+                  text = "Venue: ${tournament.venue.ifBlank { "Open Ground" }}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                Text(
+                  text = "Teams Registered: ${tournament.registeredTeamIds.size}/${tournament.maxTeams}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.neonGreen,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+
+              if (tournament.registeredTeamNames.isNotEmpty()) {
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  tournament.registeredTeamNames.forEach { teamName ->
+                    Surface(
+                      color = colors.pitchBlack,
+                      border = BorderStroke(1.dp, colors.outlineVariant),
+                      shape = RoundedCornerShape(8.dp),
+                    ) {
+                      Text(
+                        text = teamName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                      )
+                    }
+                  }
+                }
+              }
+
+              if (!isSuspended) {
+                HorizontalDivider(color = colors.outlineVariant)
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Button(
+                    onClick = { onPlayTournamentMatch(tournament.name, tournament.id) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                    modifier = Modifier.height(48.dp).testTag("tournament_details_play_match_button"),
+                  ) {
+                    Icon(Icons.Filled.SportsCricket, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(id = R.string.play_tournament_match), fontWeight = FontWeight.Bold)
+                  }
+                  OutlinedButton(
+                    onClick = { onAttemptRegisterTeam(tournament.id) },
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    modifier = Modifier.height(48.dp).testTag("tournament_details_register_team_button"),
+                  ) {
+                    Text("Register Team", color = colors.neonGreen, style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        item {
+          Text(
+            text = "${stringResource(id = R.string.tournament_matches_heading)} (${associatedMatches.size})",
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.neonGreen,
+            modifier = Modifier.testTag("tournament_details_matches_heading"),
+          )
+        }
+
+        if (associatedMatches.isEmpty()) {
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("tournament_details_empty_matches"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+              shape = MaterialTheme.shapes.large,
+            ) {
+              Text(
+                text = "0 matches played in this tournament yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
+          }
+        } else {
+          items(associatedMatches, key = { it.id }) { matchRecord ->
+            val isPinned =
+              dashboard.account.pinnedMatchId == matchRecord.id ||
+                dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
+            TournamentMatchDetailCard(
+              record = matchRecord,
+              isPinned = isPinned,
+              onTogglePin = { onTogglePin(matchRecord.id) },
+              onOpen = { onOpenMatchCentre(matchRecord.toCricketMatch()) },
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TournamentAssociatedMatchRow(
+  record: LocalMatchRecord,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .clickable(onClick = onClick)
+        .padding(vertical = 6.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        text = record.matchTitle.ifBlank { "${record.teamAName} vs ${record.teamBName}" },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = "${record.teamAName} ${record.teamARuns}/${record.teamAWickets} · ${record.teamBName} ${record.teamBRuns}/${record.teamBWickets}",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+    if (record.status == "live") {
+      LiveBadge("LIVE")
+    } else {
+      Text(
+        text = record.status.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = if (record.status == "upcoming") colors.warning else colors.neonGreen,
+      )
+    }
+  }
+}
+
+@Composable
+private fun TournamentMatchDetailCard(
+  record: LocalMatchRecord,
+  isPinned: Boolean,
+  onTogglePin: () -> Unit,
+  onOpen: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  val isLive = record.status == "live"
+  Card(
+    onClick = onOpen,
+    modifier = Modifier.fillMaxWidth().testTag("tournament_match_card_${record.id}"),
+    colors = CardDefaults.cardColors(containerColor = if (isLive) colors.surfaceContainer else colors.pitchBlack),
+    border = BorderStroke(1.dp, if (isPinned) colors.neonGreen.copy(alpha = 0.7f) else colors.outlineVariant),
+    shape = MaterialTheme.shapes.large,
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = record.matchTitle.ifBlank { "${record.teamAName} vs ${record.teamBName}" },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (record.venue.isNotBlank()) {
+            Text(
+              text = "${record.venue} · ${record.totalOvers} OV",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+          }
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (isLive) {
+            PinScoreButton(
+              isPinned = isPinned,
+              onClick = onTogglePin,
+              testTag = "tournament_pin_match_${record.id}",
+            )
+            LiveBadge("LIVE")
+          } else {
+            val (badgeBg, badgeFg, badgeLabel) =
+              when (record.status) {
+                "upcoming" -> Triple(colors.surfaceContainerHigh, colors.warning, "UPCOMING")
+                "abandoned" -> Triple(colors.error.copy(alpha = 0.2f), colors.liveDot, "ABANDONED")
+                else -> Triple(colors.primaryContainer, colors.onPrimaryContainer, "COMPLETED")
+              }
+            Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
+              Text(
+                text = badgeLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = badgeFg,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = record.teamAName,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text =
+            if (record.status == "upcoming") "Yet to bat"
+            else "${record.teamARuns}/${record.teamAWickets} (${record.oversDisplay(record.teamABalls)})",
+          style = WicketXScoreTypography.ScoreSm,
+          color = if (isLive && record.battingTeamIndex == 1L) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = record.teamBName,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text =
+            if (record.status == "upcoming" || (record.inningsNumber < 2L && record.teamBBalls == 0L && record.teamBRuns == 0L)) {
+              "Yet to bat"
+            } else {
+              "${record.teamBRuns}/${record.teamBWickets} (${record.oversDisplay(record.teamBBalls)})"
+            },
+          style = WicketXScoreTypography.ScoreSm,
+          color = if (isLive && record.battingTeamIndex == 2L) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      if (record.resultText.isNotBlank()) {
+        Text(
+          text = record.resultText,
+          style = MaterialTheme.typography.bodySmall,
+          color = if (record.status == "abandoned") colors.warning else colors.neonGreen,
+        )
       }
     }
   }

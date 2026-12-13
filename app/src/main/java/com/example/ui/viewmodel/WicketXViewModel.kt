@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccessRole
 import com.example.data.model.EntitlementFeature
+import com.example.data.model.GlobalFeedStats
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchCategory
 import com.example.data.model.MatchPlayerSlot
 import com.example.data.model.ModerationReport
+import com.example.data.model.PaginatedLiveMatches
 import com.example.data.model.PaymentTransaction
 import com.example.data.model.PlayerIdCodec
 import com.example.data.model.PlayerProfileRecord
@@ -52,6 +54,7 @@ data class WicketXUserDashboard(
   val account: UserAccount,
   val playerProfile: PlayerProfileRecord? = null,
   val managedPlayerProfiles: List<PlayerProfileRecord> = emptyList(),
+  val publicMatches: List<LocalMatchRecord> = emptyList(),
   val publicTournaments: List<TournamentRecord> = emptyList(),
   val publicTeams: List<TeamRecord> = emptyList(),
   val publicPlayers: List<PlayerProfileRecord> = emptyList(),
@@ -61,6 +64,13 @@ data class WicketXUserDashboard(
   val history: List<SubscriptionHistoryEntry> = emptyList(),
   val localMatches: List<LocalMatchRecord> = emptyList(),
   val statusSummary: SubscriptionStatusSummary,
+  val globalStats: GlobalFeedStats =
+    GlobalFeedStats.from(
+      matches = publicMatches,
+      tournaments = publicTournaments,
+      teams = publicTeams,
+      players = publicPlayers,
+    ),
 ) {
   val isGuest: Boolean
     get() = accessRole == AccessRole.GUEST
@@ -77,11 +87,15 @@ data class WicketXUserDashboard(
   fun canManageTeam(team: TeamRecord): Boolean =
     isAdmin || (!isGuest && team.ownerUserId == account.userId)
 
+  fun canManageMatch(match: LocalMatchRecord): Boolean =
+    isAdmin || (!isGuest && match.userId == account.userId)
+
   fun hasFeature(feature: EntitlementFeature): Boolean =
     statusSummary.planId.tierRank >= feature.requiredTierRank
 
   companion object {
     fun guestDashboard(
+      publicMatches: List<LocalMatchRecord> = emptyList(),
       publicTournaments: List<TournamentRecord> = emptyList(),
       publicTeams: List<TeamRecord> = emptyList(),
       publicPlayers: List<PlayerProfileRecord> = emptyList(),
@@ -102,6 +116,7 @@ data class WicketXUserDashboard(
             customAlertMilestones = false,
             customAlertPowerplay = false,
           ),
+        publicMatches = publicMatches,
         publicTournaments = publicTournaments,
         publicTeams = publicTeams,
         publicPlayers = publicPlayers,
@@ -198,24 +213,57 @@ class WicketXViewModel(
     }
   }
 
+  private data class PublicDirectoryBundle(
+    val matches: List<LocalMatchRecord>,
+    val tournaments: List<TournamentRecord>,
+    val teams: List<TeamRecord>,
+    val players: List<PlayerProfileRecord>,
+  )
+
+  private val _liveMatchesPageLimit = MutableStateFlow(20L)
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  val allLiveMatches: StateFlow<PaginatedLiveMatches> =
+    _liveMatchesPageLimit
+      .flatMapLatest { limit -> repository.observeLiveMatchesPaginated(limit) }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PaginatedLiveMatches(),
+      )
+
+  fun loadMoreLiveMatches() {
+    val current = _liveMatchesPageLimit.value
+    if (current < 500L) {
+      _liveMatchesPageLimit.value = (current + 20L).coerceAtMost(500L)
+    }
+  }
+
   private val publicDirectoryFlow =
     combine(
+      repository.observePublicMatches(),
       repository.observePublicTournaments(),
       repository.observePublicTeams(),
       repository.observePublicPlayers(),
-    ) { tournaments, teams, players ->
-      Triple(tournaments, teams, players)
+    ) { matches, tournaments, teams, players ->
+      PublicDirectoryBundle(
+        matches = matches,
+        tournaments = tournaments,
+        teams = teams,
+        players = players,
+      )
     }
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private val authenticatedDashboardFlow: Flow<UiState<WicketXUserDashboard>> =
     if (currentUserId.isNullOrBlank()) {
-      publicDirectoryFlow.map { (tournaments, teams, players) ->
+      publicDirectoryFlow.map { pub ->
         UiState.Success(
           WicketXUserDashboard.guestDashboard(
-            publicTournaments = tournaments,
-            publicTeams = teams,
-            publicPlayers = players,
+            publicMatches = pub.matches,
+            publicTournaments = pub.tournaments,
+            publicTeams = pub.teams,
+            publicPlayers = pub.players,
           )
         )
       }
@@ -233,27 +281,19 @@ class WicketXViewModel(
           }
         }
 
-      val matchesAndManagedProfilesFlow =
-        combine(
-          repository.observeLocalMatches(uid),
-          repository.observeOwnedPlayerProfiles(uid),
-        ) { localMatches, ownedProfiles -> localMatches to ownedProfiles }
-
       val privateBundlesFlow =
         combine(
           accountAndProfileFlow,
           repository.observeSubscriptions(uid),
           repository.observeTransactions(uid),
           repository.observeHistory(uid),
-          matchesAndManagedProfilesFlow,
-        ) { accountTriple, subs, txs, hist, matchesPair ->
-          PrivateUserBundle(accountTriple, subs, txs, hist, matchesPair)
+          repository.observeOwnedPlayerProfiles(uid),
+        ) { accountTriple, subs, txs, hist, ownedProfiles ->
+          PrivateUserBundle(accountTriple, subs, txs, hist, ownedProfiles)
         }
 
       combine(privateBundlesFlow, publicDirectoryFlow) { priv, pub ->
         val (account, playerProfile, reports) = priv.accountTriple
-        val (localMatches, ownedProfiles) = priv.matchesPair
-        val (tournaments, teams, players) = pub
         val resolvedAccount =
           account ?: UserAccount(
             userId = uid,
@@ -265,20 +305,24 @@ class WicketXViewModel(
           )
         val summary = WicketXRepository.resolveStatusSummary(resolvedAccount, priv.subs)
         val role = if (isVerifiedAdmin(resolvedAccount)) AccessRole.ADMIN else AccessRole.USER
+        val manageableMatches =
+          if (role == AccessRole.ADMIN) pub.matches
+          else pub.matches.filter { it.userId == uid }
         UiState.Success(
           WicketXUserDashboard(
             accessRole = role,
             account = resolvedAccount,
             playerProfile = playerProfile,
-            managedPlayerProfiles = ownedProfiles,
-            publicTournaments = tournaments,
-            publicTeams = teams,
-            publicPlayers = players,
+            managedPlayerProfiles = priv.ownedProfiles,
+            publicMatches = pub.matches,
+            publicTournaments = pub.tournaments,
+            publicTeams = pub.teams,
+            publicPlayers = pub.players,
             moderationReports = reports,
             subscriptions = priv.subs,
             transactions = priv.txs,
             history = priv.hist,
-            localMatches = localMatches,
+            localMatches = manageableMatches,
             statusSummary = summary,
           )
         )
@@ -290,7 +334,7 @@ class WicketXViewModel(
     val subs: List<UserSubscription>,
     val txs: List<PaymentTransaction>,
     val hist: List<SubscriptionHistoryEntry>,
-    val matchesPair: Pair<List<LocalMatchRecord>, List<PlayerProfileRecord>>,
+    val ownedProfiles: List<PlayerProfileRecord>,
   )
 
   val dashboardState: StateFlow<UiState<WicketXUserDashboard>> =
@@ -721,15 +765,17 @@ class WicketXViewModel(
 
   fun createLocalClubMatch(
     title: String = "Metro Titans vs Strikers",
-    tournamentName: String = "WicketX Club Cup",
+    tournamentName: String = "",
     tournamentId: String = "",
     venue: String = "Oval Ground 2",
     overs: Int = 20,
     teamA: String = "Metro Titans",
     teamB: String = "Strikers",
     rosterPlayers: List<MatchPlayerSlot> = emptyList(),
+    initialStatus: String = "live",
     onCreated: (String) -> Unit = {},
   ) {
+    val creatorName = (dashboardState.value as? UiState.Success)?.data?.account?.fullName.orEmpty()
     viewModelScope.launch {
       _isActionBusy.value = true
       val res =
@@ -742,6 +788,8 @@ class WicketXViewModel(
           teamAName = teamA,
           teamBName = teamB,
           rosterPlayers = rosterPlayers,
+          creatorName = creatorName,
+          initialStatus = initialStatus,
         )
       _isActionBusy.value = false
       res.fold(
@@ -749,8 +797,11 @@ class WicketXViewModel(
           val linked = rosterPlayers.count { PlayerIdCodec.isLinkedSlot(it) }
           val guests = rosterPlayers.count { !PlayerIdCodec.isLinkedSlot(it) }
           _actionMessage.value =
-            if (rosterPlayers.isEmpty()) "Match scoring started"
-            else "Match started · $linked ID-linked (stats saved), $guests Guest (not saved)"
+            when {
+              initialStatus == "upcoming" -> "Upcoming fixture scheduled in global feed"
+              rosterPlayers.isEmpty() -> "Match scoring started"
+              else -> "Match started · $linked ID-linked (stats saved), $guests Guest (not saved)"
+            }
           onCreated(id)
         },
         onFailure = { e ->
@@ -760,8 +811,25 @@ class WicketXViewModel(
     }
   }
 
+  fun startUpcomingMatch(record: LocalMatchRecord) {
+    if (record.status != "upcoming") return
+    val started =
+      record.copy(
+        status = "live",
+        resultText =
+          if (record.inningsNumber == 2L) "${record.teamBName} chasing ${record.teamARuns + 1}"
+          else "1st innings in progress",
+      )
+    viewModelScope.launch {
+      val res = repository.updateLocalMatch(started)
+      _actionMessage.value =
+        if (res.isSuccess) "Match is now LIVE!"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to start match"
+    }
+  }
+
   fun addPlayerSlotToMatch(record: LocalMatchRecord, newSlot: MatchPlayerSlot) {
-    if (record.status == "completed") return
+    if (record.status == "completed" || record.status == "abandoned") return
     val duplicateId =
       newSlot.linkedById &&
         record.rosterPlayers.any {
@@ -789,7 +857,7 @@ class WicketXViewModel(
   }
 
   fun removePlayerSlotFromMatch(record: LocalMatchRecord, slotId: String) {
-    if (record.status == "completed") return
+    if (record.status == "completed" || record.status == "abandoned") return
     val updated = record.copy(rosterPlayers = record.rosterPlayers.filterNot { it.slotId == slotId })
     viewModelScope.launch {
       repository.updateLocalMatch(updated)
@@ -802,7 +870,7 @@ class WicketXViewModel(
     strikerSlotId: String? = null,
     bowlerSlotId: String? = null,
   ) {
-    if (record.status == "completed") return
+    if (record.status == "completed" || record.status == "abandoned") return
     val isTeamA = record.battingTeamIndex == 1L
     val currentRuns = if (isTeamA) record.teamARuns else record.teamBRuns
     val currentWickets = if (isTeamA) record.teamAWickets else record.teamBWickets
@@ -836,6 +904,7 @@ class WicketXViewModel(
     val updated =
       if (isTeamA) {
         record.copy(
+          status = "live",
           teamARuns = nextRuns,
           teamAWickets = nextWickets,
           teamABalls = nextBalls,
@@ -873,9 +942,10 @@ class WicketXViewModel(
   }
 
   fun switchToSecondInnings(record: LocalMatchRecord) {
-    if (record.status == "completed" || record.inningsNumber == 2L) return
+    if (record.status == "completed" || record.status == "abandoned" || record.inningsNumber == 2L) return
     val updated =
       record.copy(
+        status = "live",
         battingTeamIndex = 2L,
         inningsNumber = 2L,
         recentBalls = emptyList(),
@@ -887,7 +957,7 @@ class WicketXViewModel(
   }
 
   fun finishLocalMatch(record: LocalMatchRecord) {
-    if (record.status == "completed") return
+    if (record.status == "completed" || record.status == "abandoned") return
     val resultMsg =
       when {
         record.inningsNumber == 1L -> "${record.teamAName} finished at ${record.teamARuns}/${record.teamAWickets}"
@@ -898,6 +968,24 @@ class WicketXViewModel(
     val completed = record.copy(status = "completed", resultText = resultMsg)
     viewModelScope.launch {
       persistAndSyncIfCompleted(record, completed)
+    }
+  }
+
+  fun abandonLocalMatch(
+    record: LocalMatchRecord,
+    reason: String = "Match abandoned",
+  ) {
+    if (record.status == "completed" || record.status == "abandoned") return
+    val abandoned =
+      record.copy(
+        status = "abandoned",
+        resultText = reason.trim().ifEmpty { "Match abandoned" }.take(140),
+      )
+    viewModelScope.launch {
+      val res = repository.updateLocalMatch(abandoned)
+      _actionMessage.value =
+        if (res.isSuccess) "Match marked as Abandoned"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to mark match as abandoned"
     }
   }
 

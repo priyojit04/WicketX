@@ -61,7 +61,6 @@ import com.example.R
 import com.example.data.model.CricketMatch
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.NewsArticle
-import com.example.data.model.PlayerProfile
 import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
@@ -170,44 +169,20 @@ fun SearchModalScreen(
   onToggleReminder: (String) -> Unit = {},
   onScoreClubMatch: () -> Unit = {},
   onOpenTournament: (TournamentRecord) -> Unit = {},
-  onOpenPlayer: (PlayerProfile) -> Unit,
+  onOpenPlayer: (PlayerProfileRecord) -> Unit,
   onOpenArticle: (NewsArticle) -> Unit,
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
   val q = query.trim().lowercase()
-  var inspectedPublicPlayer by remember { mutableStateOf<PlayerProfileRecord?>(null) }
 
-  if (inspectedPublicPlayer != null) {
-    val p = inspectedPublicPlayer!!
-    AlertDialog(
-      onDismissRequest = { inspectedPublicPlayer = null },
-      containerColor = colors.surfaceContainer,
-      title = {
-        Column {
-          Text(p.displayName, color = MaterialTheme.colorScheme.onSurface)
-          Text("${p.playerUniqueId} · ${p.roleLabel}", style = MaterialTheme.typography.labelLarge, color = colors.neonGreen)
-        }
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Matches: ${p.matchesPlayed} · Runs: ${p.totalRuns} · High: ${p.highScore}", style = WicketXScoreTypography.ScoreSm)
-          Text("Avg: ${p.averageDisplay()} · SR: ${p.strikeRateDisplay()} · 4s/6s: ${p.fours}/${p.sixes}", style = WicketXScoreTypography.ScoreSm)
-          Text("Wickets: ${p.wickets} · Bowling Economy: ${p.bowlingEconomyDisplay()}", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
-          if (p.lastTournamentName.isNotBlank()) {
-            Text("Last Tournament: ${p.lastTournamentName}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-          }
-        }
-      },
-      confirmButton = {
-        TextButton(onClick = { inspectedPublicPlayer = null }) { Text("Close", color = colors.neonGreen) }
-      },
-    )
-  }
-
+  val allPublicMatches =
+    remember(dashboard.publicMatches) {
+      dashboard.publicMatches.map { it.toCricketMatch() }
+    }
   val matchedFixtures =
-    CricketCatalogData.matches.filter {
+    allPublicMatches.filter {
       q.isEmpty() ||
         it.title.lowercase().contains(q) ||
         it.teamA.name.lowercase().contains(q) ||
@@ -236,10 +211,6 @@ fun SearchModalScreen(
         it.displayName.lowercase().contains(q) ||
         it.playerUniqueId.lowercase().contains(q) ||
         it.roleLabel.lowercase().contains(q)
-    }
-  val matchedPlayers =
-    CricketCatalogData.trendingPlayers.filter {
-      q.isEmpty() || it.name.lowercase().contains(q) || it.teamName.lowercase().contains(q)
     }
   val matchedNews =
     CricketCatalogData.newsArticles.filter {
@@ -350,7 +321,7 @@ fun SearchModalScreen(
           item { Text("Registered Player Profiles", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
           items(matchedPublicPlayers, key = { "search_pub_p_${it.playerUniqueId}" }) { profile ->
             Card(
-              onClick = { inspectedPublicPlayer = profile },
+              onClick = { onOpenPlayer(profile) },
               modifier = Modifier.fillMaxWidth(),
               colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
               border = BorderStroke(1.dp, colors.outlineVariant),
@@ -388,29 +359,6 @@ fun SearchModalScreen(
             )
           }
         }
-        if (matchedPlayers.isNotEmpty()) {
-          item { Text("Featured Stars", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
-          items(matchedPlayers, key = { "search_p_${it.id}" }) { player ->
-            Card(
-              onClick = { onOpenPlayer(player) },
-              modifier = Modifier.fillMaxWidth(),
-              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-              border = BorderStroke(1.dp, colors.outlineVariant),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Column {
-                  Text(player.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                  Text("${player.teamName} · ${player.role}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Text(player.liveHighlight, style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
-              }
-            }
-          }
-        }
         if (matchedNews.isNotEmpty()) {
           item { Text("News", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
           items(matchedNews, key = { "search_n_${it.id}" }) { article ->
@@ -422,7 +370,6 @@ fun SearchModalScreen(
           matchedTeams.isEmpty() &&
           matchedPublicPlayers.isEmpty() &&
           matchedFixtures.isEmpty() &&
-          matchedPlayers.isEmpty() &&
           matchedNews.isEmpty()
         ) {
           item {
@@ -518,6 +465,11 @@ fun NotificationsDialog(
 ) {
   val colors = WicketXThemeTokens.colors
   val hasProAlerts = dashboard.hasFeature(EntitlementFeature.CUSTOM_ALERTS)
+  val livePublicMatches = dashboard.publicMatches.filter { it.status == "live" }.take(3)
+  val recentPublicMatches =
+    if (livePublicMatches.isNotEmpty()) livePublicMatches
+    else dashboard.publicMatches.take(3)
+
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = colors.surfaceContainer,
@@ -529,9 +481,21 @@ fun NotificationsDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Live Broadcast Feed", style = MaterialTheme.typography.titleMedium, color = colors.neonGreen)
-        Text("• IND vs AUS 3rd T20I: Final 15 balls underway at MCG", style = MaterialTheme.typography.bodySmall)
-        Text("• IPL 2026 Match 24: MI need 72 off 44 balls in Chennai", style = MaterialTheme.typography.bodySmall)
+        Text("Global Live Feed", style = MaterialTheme.typography.titleMedium, color = colors.neonGreen)
+        if (recentPublicMatches.isEmpty()) {
+          Text(
+            text = "• 0 live matches right now. Alerts appear automatically when matches are active.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+          )
+        } else {
+          recentPublicMatches.forEach { m ->
+            Text(
+              text = "• ${m.matchTitle}: ${m.resultText.ifBlank { "${m.teamARuns}/${m.teamAWickets}" }}",
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
         if (dashboard.account.reminderMatchIds.isNotEmpty()) {
           Text(
             text = "Saved Match Reminders: ${dashboard.account.reminderMatchIds.size} fixture(s)",
@@ -578,8 +542,9 @@ fun NotificationsDialog(
 }
 
 @Composable
-fun PlayerDetailDialog(
-  player: PlayerProfile,
+fun PublicPlayerDetailDialog(
+  player: PlayerProfileRecord,
+  comparisonCandidates: List<PlayerProfileRecord>,
   isFollowed: Boolean,
   hasPremiumComparison: Boolean,
   onToggleFollow: () -> Unit,
@@ -589,15 +554,15 @@ fun PlayerDetailDialog(
   val colors = WicketXThemeTokens.colors
   var compareMode by remember { mutableStateOf(false) }
   val comparisonPlayer =
-    CricketCatalogData.trendingPlayers.firstOrNull { it.id != player.id } ?: player
+    comparisonCandidates.firstOrNull { it.playerUniqueId != player.playerUniqueId }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = colors.surfaceContainer,
     title = {
       Column {
-        Text(player.name, color = MaterialTheme.colorScheme.onSurface)
-        Text("${player.teamName} · ${player.role}", style = MaterialTheme.typography.bodySmall, color = colors.neonGreen)
+        Text(player.displayName.ifBlank { player.playerUniqueId }, color = MaterialTheme.colorScheme.onSurface)
+        Text("${player.playerUniqueId} · ${player.roleLabel}", style = MaterialTheme.typography.bodySmall, color = colors.neonGreen)
       }
     },
     text = {
@@ -605,38 +570,48 @@ fun PlayerDetailDialog(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           Column {
             Text("Matches", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Text("${player.matches}", style = WicketXScoreTypography.ScoreMd)
+            Text("${player.matchesPlayed}", style = WicketXScoreTypography.ScoreMd)
           }
           Column {
             Text("Runs", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Text("${player.runs}", style = WicketXScoreTypography.ScoreMd)
+            Text("${player.totalRuns}", style = WicketXScoreTypography.ScoreMd)
           }
           Column {
             Text("Avg / SR", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-            Text("${player.average} / ${player.strikeRate}", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
+            Text("${player.averageDisplay()} / ${player.strikeRateDisplay()}", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
           }
         }
         Text(
-          text = "Recent Form: ${player.recentScores.joinToString(" · ")}",
+          text = "High Score: ${player.highScore} · 4s/6s: ${player.fours}/${player.sixes} · Wickets: ${player.wickets} (Eco ${player.bowlingEconomyDisplay()})",
           style = WicketXScoreTypography.ScoreSm,
           color = MaterialTheme.colorScheme.onSurface,
         )
-        Text(player.vsOpponentsNote, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        if (player.lastTournamentName.isNotBlank()) {
+          Text("Last Tournament: ${player.lastTournamentName}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
 
         HorizontalDivider(color = colors.outlineVariant)
 
         if (compareMode) {
           if (hasPremiumComparison) {
-            Text(
-              text = "Premium Deep Comparison vs ${comparisonPlayer.name}",
-              style = MaterialTheme.typography.titleMedium,
-              color = colors.premiumGold,
-            )
-            Text(
-              text = "${player.name}: Avg ${player.average} · SR ${player.strikeRate}\n${comparisonPlayer.name}: Avg ${comparisonPlayer.average} · SR ${comparisonPlayer.strikeRate}",
-              style = WicketXScoreTypography.ScoreSm,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
+            if (comparisonPlayer != null) {
+              Text(
+                text = "Premium Deep Comparison vs ${comparisonPlayer.displayName}",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.premiumGold,
+              )
+              Text(
+                text = "${player.displayName}: Avg ${player.averageDisplay()} · SR ${player.strikeRateDisplay()}\n${comparisonPlayer.displayName}: Avg ${comparisonPlayer.averageDisplay()} · SR ${comparisonPlayer.strikeRateDisplay()}",
+                style = WicketXScoreTypography.ScoreSm,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            } else {
+              Text(
+                text = "Need at least 2 registered players in the database to compare.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+            }
           } else {
             Text(
               text = "Deep Player Comparison & Career Insights require WicketX Premium (₹399/year).",

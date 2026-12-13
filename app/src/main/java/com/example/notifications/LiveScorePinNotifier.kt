@@ -15,8 +15,6 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.LocalMatchRecord
-import com.example.data.model.MatchStatus
-import com.example.data.repository.CricketCatalogData
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
@@ -32,55 +30,51 @@ data class PinnedScoreSummary(
 
 fun resolvePinnedScore(
   pinnedMatchId: String,
-  localMatches: List<LocalMatchRecord>,
+  publicMatches: List<LocalMatchRecord>,
 ): PinnedScoreSummary? {
   if (pinnedMatchId.isBlank()) return null
 
-  if (pinnedMatchId.startsWith("local:")) {
-    val localId = pinnedMatchId.removePrefix("local:")
-    val rec = localMatches.firstOrNull { it.id == localId } ?: return null
-    val scoreLine =
-      if (rec.inningsNumber == 1L) {
-        "${rec.teamAName} ${rec.teamARuns}/${rec.teamAWickets} (${rec.oversDisplay(rec.teamABalls)} ov)"
-      } else {
-        "${rec.teamBName} ${rec.teamBRuns}/${rec.teamBWickets} (${rec.oversDisplay(rec.teamBBalls)} ov) • ${rec.teamAName} ${rec.teamARuns}/${rec.teamAWickets}"
-      }
-    return PinnedScoreSummary(
-      matchId = pinnedMatchId,
-      badgeText = if (rec.status == "live") "CLUB LIVE" else "CLUB FINAL",
-      titleLine = rec.matchTitle,
-      scoreLine = scoreLine,
-      summaryLine = rec.resultText,
-      lastBall = rec.recentBalls.lastOrNull(),
-      isLocalClub = true,
-    )
-  }
-
-  val match = CricketCatalogData.matches.firstOrNull { it.id == pinnedMatchId } ?: return null
+  val targetId = pinnedMatchId.removePrefix("local:")
+  val rec = publicMatches.firstOrNull { it.id == targetId } ?: return null
   val scoreLine =
-    if (match.status == MatchStatus.UPCOMING) {
-      "${match.teamA.code} vs ${match.teamB.code} • Starts ${match.startTime}"
+    if (rec.status == "upcoming") {
+      "${rec.teamAName} vs ${rec.teamBName} • Upcoming"
+    } else if (rec.inningsNumber == 1L) {
+      "${rec.teamAName} ${rec.teamARuns}/${rec.teamAWickets} (${rec.oversDisplay(rec.teamABalls)} ov)"
     } else {
-      val bScore = if (match.teamB.yetToBat) "Yet to bat" else match.teamB.formattedScore
-      "${match.teamA.code} ${match.teamA.formattedScore}  |  ${match.teamB.code} $bScore"
+      "${rec.teamBName} ${rec.teamBRuns}/${rec.teamBWickets} (${rec.oversDisplay(rec.teamBBalls)} ov) • ${rec.teamAName} ${rec.teamARuns}/${rec.teamAWickets}"
     }
+  val rrr = rec.chaseRrr()
   val rateSuffix =
-    buildList {
-      if (match.crr.isNotBlank()) add("CRR ${match.crr}")
-      if (match.rrr.isNotBlank()) add("RRR ${match.rrr}")
-    }.joinToString(" · ")
+    if (rec.status == "live") {
+      buildList {
+        add("CRR ${rec.activeCrr()}")
+        if (rrr != null) add("RRR $rrr")
+      }.joinToString(" · ")
+    } else {
+      ""
+    }
+  val baseSummary = rec.resultText.ifBlank {
+    if (rec.status == "live") "Match in progress" else "Completed"
+  }
   val detailLine =
-    if (rateSuffix.isNotBlank()) "${match.summaryLine} ($rateSuffix)"
-    else match.summaryLine
+    if (rateSuffix.isNotBlank()) "$baseSummary ($rateSuffix)"
+    else baseSummary
 
   return PinnedScoreSummary(
-    matchId = match.id,
-    badgeText = match.statusBadge,
-    titleLine = match.title,
+    matchId = pinnedMatchId,
+    badgeText =
+      when (rec.status) {
+        "completed" -> "COMPLETED"
+        "upcoming" -> "UPCOMING"
+        "abandoned" -> "ABANDONED"
+        else -> "LIVE"
+      },
+    titleLine = rec.matchTitle,
     scoreLine = scoreLine,
     summaryLine = detailLine,
-    lastBall = match.recentBalls.lastOrNull(),
-    isLocalClub = false,
+    lastBall = rec.recentBalls.lastOrNull(),
+    isLocalClub = true,
   )
 }
 

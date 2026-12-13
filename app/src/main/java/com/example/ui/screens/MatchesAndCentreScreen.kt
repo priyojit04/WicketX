@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,12 +45,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -64,17 +67,18 @@ import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchCategory
 import com.example.data.model.MatchStatus
+import com.example.data.model.PaginatedLiveMatches
 import com.example.data.model.TeamTintKey
-import com.example.data.repository.CricketCatalogData
+import com.example.data.model.TournamentRecord
 import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
 import com.example.ui.components.ManhattanChartCard
-import com.example.ui.components.MatchCard
 import com.example.ui.components.PinScoreButton
 import com.example.ui.components.ProAnalyticsGateCard
 import com.example.ui.components.RunRatePill
 import com.example.ui.components.TeamCrestBadge
 import com.example.ui.components.TeamScoreRow
+import com.example.ui.components.ViewTournamentActionButton
 import com.example.ui.components.WagonWheelCard
 import com.example.ui.components.WormAndMomentumCard
 import com.example.ui.theme.WicketXScoreTypography
@@ -89,38 +93,33 @@ fun MatchesTabScreen(
   onTogglePin: (String) -> Unit,
   onOpenLocalScorer: (String?) -> Unit,
   onDeleteLocalMatch: (String) -> Unit,
+  onViewTournament: (TournamentRecord) -> Unit = {},
 ) {
   val colors = WicketXThemeTokens.colors
   var filterIndex by rememberSaveable { mutableIntStateOf(0) }
   var selectedCategory by remember { mutableStateOf(MatchCategory.ALL) }
-  val filterTabs = listOf("Live", "All", "Upcoming", "Results", "My Club")
+  val filterTabs = listOf("Live", "All", "Upcoming", "Completed", "Abandoned", "My Club")
 
-  val liveCatalogMatches = remember { CricketCatalogData.matches.filter { it.status == MatchStatus.LIVE } }
-  val liveClubMatches = remember(dashboard.localMatches) { dashboard.localMatches.filter { it.status == "live" } }
-  val totalLiveCount = liveCatalogMatches.size + liveClubMatches.size
+  val publicMatches = remember(dashboard.publicMatches) { dashboard.publicMatches.distinctBy { it.id } }
+  val totalLiveCount = remember(publicMatches) { publicMatches.count { it.status == "live" } }
 
-  val filteredCatalog =
-    when (filterIndex) {
-      0 ->
-        liveCatalogMatches.filter { m ->
-          selectedCategory == MatchCategory.ALL || m.categories.contains(selectedCategory)
+  val displayedMatches =
+    remember(publicMatches, filterIndex, selectedCategory, dashboard.account.userId, dashboard.accessRole) {
+      when (filterIndex) {
+        0 -> {
+          val live = publicMatches.filter { it.status == "live" }
+          if (selectedCategory == MatchCategory.ALL || selectedCategory == MatchCategory.DOMESTIC) {
+            live
+          } else {
+            emptyList()
+          }
         }
-      1 -> CricketCatalogData.matches
-      2 -> CricketCatalogData.matches.filter { it.status == MatchStatus.UPCOMING }
-      3 -> CricketCatalogData.matches.filter { it.status == MatchStatus.COMPLETED }
-      else -> emptyList()
-    }
-
-  val displayedLocalMatches =
-    when (filterIndex) {
-      0 ->
-        if (selectedCategory == MatchCategory.ALL || selectedCategory == MatchCategory.DOMESTIC) {
-          liveClubMatches
-        } else {
-          emptyList()
-        }
-      1, 4 -> dashboard.localMatches
-      else -> emptyList()
+        1 -> publicMatches
+        2 -> publicMatches.filter { it.status == "upcoming" }
+        3 -> publicMatches.filter { it.status == "completed" }
+        4 -> publicMatches.filter { it.status == "abandoned" }
+        else -> publicMatches.filter { dashboard.canManageMatch(it) }
+      }
     }
 
   Box(
@@ -168,6 +167,17 @@ fun MatchesTabScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 LiveBadge(stringResource(id = R.string.live_now_count, totalLiveCount))
+                Surface(
+                  color = colors.pitchBlack,
+                  shape = RoundedCornerShape(6.dp),
+                ) {
+                  Text(
+                    text = "${dashboard.globalStats.totalMatches} TOTAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp).testTag("matches_total_count_badge"),
+                  )
+                }
               }
               Text(
                 text = stringResource(id = R.string.live_cricket_matches_title),
@@ -203,7 +213,10 @@ fun MatchesTabScreen(
       }
 
       item {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(
+          modifier = Modifier.testTag("matches_filter_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           items(filterTabs.indices.toList()) { index ->
             val selected = filterIndex == index
             FilterChip(
@@ -260,64 +273,44 @@ fun MatchesTabScreen(
         }
       }
 
-      if (displayedLocalMatches.isNotEmpty()) {
+      if (displayedMatches.isNotEmpty()) {
         item {
           Text(
             text =
-              if (filterIndex == 0) {
-                "Live Club Scorecards"
-              } else {
-                "My Club Scorecards (Cloud Synced)"
+              when (filterIndex) {
+                0 -> "Global Live Matches (${displayedMatches.size})"
+                1 -> "All Global Matches (${displayedMatches.size})"
+                2 -> "Upcoming Matches (${displayedMatches.size})"
+                3 -> "Completed Matches (${displayedMatches.size})"
+                4 -> "Abandoned Matches (${displayedMatches.size})"
+                else -> "My Scored Matches (${displayedMatches.size})"
               },
             style = MaterialTheme.typography.titleLarge,
             color = colors.neonGreen,
           )
         }
-        items(displayedLocalMatches, key = { it.id }) { localMatch ->
-          val localPinKey = "local:${localMatch.id}"
+        items(displayedMatches, key = { it.id }) { matchRecord ->
+          val canManage = dashboard.canManageMatch(matchRecord)
+          val isPinned =
+            dashboard.account.pinnedMatchId == matchRecord.id ||
+              dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
+          val associatedTournament =
+            remember(matchRecord.id, matchRecord.tournamentId, matchRecord.tournamentName, dashboard.publicTournaments) {
+              matchRecord.resolveAssociatedTournament(dashboard.publicTournaments)
+            }
           LocalClubMatchRowCard(
-            record = localMatch,
-            isPinned = dashboard.account.pinnedMatchId == localPinKey,
-            onTogglePin = { onTogglePin(localPinKey) },
-            onOpen = { onOpenLocalScorer(localMatch.id) },
-            onDelete = { onDeleteLocalMatch(localMatch.id) },
+            record = matchRecord,
+            canManage = canManage,
+            isPinned = isPinned,
+            onTogglePin = { onTogglePin(matchRecord.id) },
+            onOpen = { onOpenMatchCentre(matchRecord.toCricketMatch()) },
+            onScore = { onOpenLocalScorer(matchRecord.id) },
+            onDelete = { onDeleteLocalMatch(matchRecord.id) },
+            associatedTournament = associatedTournament,
+            onViewTournament = onViewTournament,
           )
         }
-      } else if (filterIndex == 4) {
-        item {
-          Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-            border = BorderStroke(1.dp, colors.outlineVariant),
-          ) {
-            Column(
-              modifier = Modifier.padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Text(
-                text = "No saved club matches yet",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                text = "Start scoring a local club T20 or practice fixture ball-by-ball and sync it to your Google account.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-              )
-              Button(
-                onClick = { onOpenLocalScorer(null) },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
-              ) {
-                Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Start Club Scorer")
-              }
-            }
-          }
-        }
-      }
-
-      if (filterIndex == 0 && filteredCatalog.isEmpty() && displayedLocalMatches.isEmpty()) {
+      } else {
         item {
           Card(
             modifier = Modifier.fillMaxWidth().testTag("live_matches_empty_card"),
@@ -337,35 +330,321 @@ fun MatchesTabScreen(
                 modifier = Modifier.size(32.dp),
               )
               Text(
-                text = stringResource(id = R.string.no_live_matches_category, selectedCategory.label),
+                text =
+                  when {
+                    filterIndex == 0 && publicMatches.isEmpty() -> "0 live matches in the global feed"
+                    filterIndex == 0 && selectedCategory != MatchCategory.ALL ->
+                      stringResource(id = R.string.no_live_matches_category, selectedCategory.label)
+                    filterIndex == 0 -> "0 live matches right now (${publicMatches.size} total in All)"
+                    filterIndex == 1 -> "0 matches in the global database"
+                    filterIndex == 2 -> "0 upcoming matches"
+                    filterIndex == 3 -> "0 completed matches yet"
+                    filterIndex == 4 -> "0 abandoned matches"
+                    else -> "You haven't created any matches yet"
+                  },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
               )
-              OutlinedButton(
-                onClick = { selectedCategory = MatchCategory.ALL },
-                border = BorderStroke(1.dp, colors.neonGreen),
-                modifier = Modifier.testTag("reset_live_category_button"),
-              ) {
+              if (filterIndex == 5 && publicMatches.isNotEmpty()) {
                 Text(
-                  text = stringResource(id = R.string.show_all_live),
-                  color = colors.neonGreen,
+                  text = "${publicMatches.size} public match(es) from other scorers are available in the All tab.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
                 )
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (filterIndex == 0 && selectedCategory != MatchCategory.ALL) {
+                  OutlinedButton(
+                    onClick = { selectedCategory = MatchCategory.ALL },
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    modifier = Modifier.testTag("reset_live_category_button"),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.show_all_live),
+                      color = colors.neonGreen,
+                    )
+                  }
+                } else {
+                  Button(
+                    onClick = { onOpenLocalScorer(null) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                    modifier = Modifier.testTag("empty_matches_score_cta"),
+                  ) {
+                    Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Score Match")
+                  }
+                }
               }
             }
           }
         }
       }
+    }
+  }
+}
 
-      items(filteredCatalog, key = { it.id }) { match ->
-        MatchCard(
-          match = match,
-          isReminded = dashboard.account.reminderMatchIds.contains(match.id),
-          onOpenCentre = onOpenMatchCentre,
-          onToggleReminder = onToggleReminder,
-          onScoreClubMatch = { onOpenLocalScorer(null) },
-          isPinned = dashboard.account.pinnedMatchId == match.id,
-          onTogglePin = onTogglePin,
-        )
+@Composable
+fun AllLiveMatchesScreen(
+  paginatedLiveMatches: PaginatedLiveMatches,
+  dashboard: WicketXUserDashboard,
+  onLoadMore: () -> Unit,
+  onOpenMatchCentre: (CricketMatch) -> Unit,
+  onTogglePin: (String) -> Unit,
+  onOpenLocalScorer: (String?) -> Unit,
+  onDeleteLocalMatch: (String) -> Unit,
+  onViewTournament: (TournamentRecord) -> Unit = {},
+  onBack: () -> Unit,
+) {
+  BackHandler(onBack = onBack)
+
+  val colors = WicketXThemeTokens.colors
+  var selectedCategory by remember { mutableStateOf(MatchCategory.ALL) }
+  val listState = rememberLazyListState()
+
+  val activeLiveRecords =
+    remember(paginatedLiveMatches.matches) {
+      paginatedLiveMatches.matches
+        .filter { it.status == "live" }
+        .distinctBy { it.id }
+    }
+  val displayedRecords =
+    remember(activeLiveRecords, selectedCategory) {
+      if (selectedCategory == MatchCategory.ALL || selectedCategory == MatchCategory.DOMESTIC) {
+        activeLiveRecords
+      } else {
+        emptyList()
+      }
+    }
+
+  LaunchedEffect(listState, paginatedLiveMatches.hasMore, displayedRecords.size) {
+    snapshotFlow {
+      val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+      val total = listState.layoutInfo.totalItemsCount
+      lastVisible to total
+    }.collect { (lastVisible, total) ->
+      if (paginatedLiveMatches.hasMore && total > 0 && lastVisible >= total - 3) {
+        onLoadMore()
+      }
+    }
+  }
+
+  Box(
+    modifier = Modifier.fillMaxSize(),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .widthIn(max = 760.dp)
+          .fillMaxSize(),
+    ) {
+      Surface(color = colors.pitchBlack) {
+        Row(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            IconButton(
+              onClick = onBack,
+              modifier = Modifier.size(48.dp).testTag("all_live_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(id = R.string.cd_back),
+                tint = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Column {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Text(
+                  text = stringResource(id = R.string.all_live_matches_title),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                LiveBadge(stringResource(id = R.string.live_now_count, activeLiveRecords.size))
+              }
+              Text(
+                text = "Live Matches: ${activeLiveRecords.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.testTag("all_live_count_text"),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Button(
+            onClick = { onOpenLocalScorer(null) },
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = colors.neonGreen,
+                contentColor = colors.onNeonGreen,
+              ),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("all_live_score_button"),
+          ) {
+            Icon(imageVector = Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Score", style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      }
+
+      LazyColumn(
+        state = listState,
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .testTag("all_live_matches_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        item {
+          LazyRow(
+            modifier = Modifier.testTag("all_live_category_row"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(MatchCategory.entries) { category ->
+              val selected = selectedCategory == category
+              FilterChip(
+                selected = selected,
+                onClick = { selectedCategory = category },
+                label = { Text(category.label, style = MaterialTheme.typography.labelLarge) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.primaryContainer,
+                    selectedLabelColor = colors.onPrimaryContainer,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = colors.outlineVariant,
+                    selectedBorderColor = colors.neonGreen,
+                  ),
+                modifier = Modifier.testTag("all_live_category_chip_${category.name}"),
+              )
+            }
+          }
+        }
+
+        if (displayedRecords.isEmpty()) {
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("all_live_matches_empty_card"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+              shape = MaterialTheme.shapes.large,
+            ) {
+              Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SportsCricket,
+                  contentDescription = null,
+                  tint = colors.neonGreen,
+                  modifier = Modifier.size(34.dp),
+                )
+                Text(
+                  text = "Live Matches: 0",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text =
+                    if (activeLiveRecords.isEmpty()) {
+                      "No real matches are currently live in the global database. New live scores stream here automatically."
+                    } else {
+                      stringResource(id = R.string.no_live_matches_category, selectedCategory.label)
+                    },
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.onSurfaceVariant,
+                )
+                if (activeLiveRecords.isNotEmpty() && selectedCategory != MatchCategory.ALL) {
+                  OutlinedButton(
+                    onClick = { selectedCategory = MatchCategory.ALL },
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    modifier = Modifier.testTag("all_live_reset_category_button"),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.show_all_live),
+                      color = colors.neonGreen,
+                    )
+                  }
+                } else {
+                  Button(
+                    onClick = { onOpenLocalScorer(null) },
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = colors.neonGreen,
+                        contentColor = colors.onNeonGreen,
+                      ),
+                    modifier = Modifier.testTag("all_live_empty_score_button"),
+                  ) {
+                    Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(id = R.string.score_match))
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          items(displayedRecords, key = { it.id }) { matchRecord ->
+            val canManage = dashboard.canManageMatch(matchRecord)
+            val isPinned =
+              dashboard.account.pinnedMatchId == matchRecord.id ||
+                dashboard.account.pinnedMatchId == "local:${matchRecord.id}"
+            val associatedTournament =
+              remember(matchRecord.id, matchRecord.tournamentId, matchRecord.tournamentName, dashboard.publicTournaments) {
+                matchRecord.resolveAssociatedTournament(dashboard.publicTournaments)
+              }
+            LocalClubMatchRowCard(
+              record = matchRecord,
+              canManage = canManage,
+              isPinned = isPinned,
+              onTogglePin = { onTogglePin(matchRecord.id) },
+              onOpen = { onOpenMatchCentre(matchRecord.toCricketMatch()) },
+              onScore = { onOpenLocalScorer(matchRecord.id) },
+              onDelete = { onDeleteLocalMatch(matchRecord.id) },
+              associatedTournament = associatedTournament,
+              onViewTournament = onViewTournament,
+            )
+          }
+
+          if (paginatedLiveMatches.hasMore) {
+            item {
+              OutlinedButton(
+                onClick = onLoadMore,
+                border = BorderStroke(1.dp, colors.neonGreen),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().testTag("all_live_load_more_button"),
+              ) {
+                Text(
+                  text = stringResource(id = R.string.load_more_live_matches),
+                  style = MaterialTheme.typography.labelLarge,
+                  color = colors.neonGreen,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -374,10 +653,14 @@ fun MatchesTabScreen(
 @Composable
 private fun LocalClubMatchRowCard(
   record: LocalMatchRecord,
+  canManage: Boolean,
   isPinned: Boolean,
   onTogglePin: () -> Unit,
   onOpen: () -> Unit,
+  onScore: () -> Unit,
   onDelete: () -> Unit,
+  associatedTournament: TournamentRecord? = null,
+  onViewTournament: ((TournamentRecord) -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   val isLive = record.status == "live"
@@ -410,9 +693,15 @@ private fun LocalClubMatchRowCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          if (record.venue.isNotBlank()) {
+          val subtitleText =
+            listOfNotNull(
+              record.venue.takeIf { it.isNotBlank() },
+              record.tournamentName.takeIf { it.isNotBlank() },
+              record.creatorName.takeIf { it.isNotBlank() }?.let { "By $it" },
+            ).joinToString(" · ")
+          if (subtitleText.isNotBlank()) {
             Text(
-              text = record.venue,
+              text = subtitleText,
               style = MaterialTheme.typography.bodySmall,
               color = colors.onSurfaceVariant,
               maxLines = 1,
@@ -431,27 +720,35 @@ private fun LocalClubMatchRowCard(
               onClick = onTogglePin,
               testTag = "pin_local_match_${record.id}",
             )
-            LiveBadge("CLUB LIVE")
+            LiveBadge("LIVE")
           } else {
-            Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+            val (badgeBg, badgeFg, badgeLabel) =
+              when (record.status) {
+                "upcoming" -> Triple(colors.surfaceContainerHigh, colors.warning, "UPCOMING")
+                "abandoned" -> Triple(colors.error.copy(alpha = 0.2f), colors.liveDot, "ABANDONED")
+                else -> Triple(colors.primaryContainer, colors.onPrimaryContainer, "COMPLETED")
+              }
+            Surface(color = badgeBg, shape = RoundedCornerShape(6.dp)) {
               Text(
-                text = "FINAL",
+                text = badgeLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.onPrimaryContainer,
+                color = badgeFg,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
           }
-          IconButton(
-            onClick = onDelete,
-            modifier = Modifier.size(48.dp).testTag("delete_local_match_${record.id}"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Delete,
-              contentDescription = "Delete local match",
-              tint = colors.onSurfaceVariant,
-              modifier = Modifier.size(18.dp),
-            )
+          if (canManage) {
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.size(48.dp).testTag("delete_local_match_${record.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "Delete match",
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+              )
+            }
           }
         }
       }
@@ -462,7 +759,7 @@ private fun LocalClubMatchRowCard(
         runs = record.teamARuns,
         wickets = record.teamAWickets,
         overs = record.oversDisplay(record.teamABalls),
-        yetToBat = false,
+        yetToBat = record.status == "upcoming",
         isActiveBatting = isLive && record.battingTeamIndex == 1L,
         tintKey = TeamTintKey.CLUB,
       )
@@ -472,7 +769,7 @@ private fun LocalClubMatchRowCard(
         runs = record.teamBRuns,
         wickets = record.teamBWickets,
         overs = record.oversDisplay(record.teamBBalls),
-        yetToBat = record.inningsNumber < 2L && record.teamBBalls == 0L && record.teamBRuns == 0L,
+        yetToBat = record.status == "upcoming" || (record.inningsNumber < 2L && record.teamBBalls == 0L && record.teamBRuns == 0L),
         isActiveBatting = isLive && record.battingTeamIndex == 2L,
         tintKey = TeamTintKey.RCB,
       )
@@ -501,7 +798,7 @@ private fun LocalClubMatchRowCard(
             shape = RoundedCornerShape(6.dp),
           ) {
             Text(
-              text = "${record.totalOvers} OV CLUB",
+              text = "${record.totalOvers} OV",
               style = MaterialTheme.typography.labelSmall,
               color = colors.onSurfaceVariant,
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -510,11 +807,37 @@ private fun LocalClubMatchRowCard(
         }
       }
 
-      Text(
-        text = record.resultText,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.neonGreen,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = record.resultText,
+          style = MaterialTheme.typography.bodySmall,
+          color =
+            when (record.status) {
+              "abandoned" -> colors.warning
+              "upcoming" -> colors.onSurfaceVariant
+              else -> colors.neonGreen
+            },
+          modifier = Modifier.weight(1f),
+        )
+        if (canManage && (isLive || record.status == "upcoming")) {
+          OutlinedButton(
+            onClick = onScore,
+            border = BorderStroke(1.dp, colors.neonGreen),
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.testTag("score_local_match_${record.id}"),
+          ) {
+            Text(
+              text = if (record.status == "upcoming") "Start" else "Score",
+              style = MaterialTheme.typography.labelLarge,
+              color = colors.neonGreen,
+            )
+          }
+        }
+      }
 
       if (isLive && record.recentBalls.isNotEmpty()) {
         Row(
@@ -530,6 +853,15 @@ private fun LocalClubMatchRowCard(
             BallOutcomeChip(token = ball)
           }
         }
+      }
+
+      if (isLive && associatedTournament != null && onViewTournament != null) {
+        HorizontalDivider(color = colors.outlineVariant)
+        ViewTournamentActionButton(
+          tournamentName = associatedTournament.name,
+          onClick = { onViewTournament(associatedTournament) },
+          testTag = "view_tournament_button_${record.id}",
+        )
       }
     }
   }
@@ -601,6 +933,7 @@ fun MatchCentreScreen(
   onTogglePin: (String) -> Unit,
   onBack: () -> Unit,
   onOpenUpgrade: () -> Unit,
+  onViewTournament: (TournamentRecord) -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -610,6 +943,21 @@ fun MatchCentreScreen(
 
   val hasPro = dashboard.hasFeature(EntitlementFeature.WAGON_WHEEL)
   val hasPremium = dashboard.hasFeature(EntitlementFeature.ADVANCED_H2H)
+  val associatedTournament =
+    remember(match.id, match.tournamentId, match.seriesName, dashboard.publicMatches, dashboard.publicTournaments) {
+      val dbRecord = dashboard.publicMatches.firstOrNull { it.id == match.id }
+      if (dbRecord != null) {
+        dbRecord.resolveAssociatedTournament(dashboard.publicTournaments)
+      } else {
+        val cleanId = match.tournamentId.trim()
+        val cleanSeries = match.seriesName.trim()
+        when {
+          cleanId.isNotEmpty() -> dashboard.publicTournaments.firstOrNull { it.id == cleanId }
+          cleanSeries.isNotEmpty() -> dashboard.publicTournaments.firstOrNull { it.name.trim().equals(cleanSeries, ignoreCase = true) }
+          else -> null
+        }
+      }
+    }
 
   Box(
     modifier = Modifier.fillMaxSize(),
@@ -662,13 +1010,45 @@ fun MatchCentreScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              if (match.status == MatchStatus.LIVE) {
-                PinScoreButton(
-                  isPinned = dashboard.account.pinnedMatchId == match.id,
-                  onClick = { onTogglePin(match.id) },
-                  testTag = "match_centre_pin_button",
-                )
-                LiveBadge(match.statusBadge)
+              when (match.status) {
+                MatchStatus.LIVE -> {
+                  PinScoreButton(
+                    isPinned = dashboard.account.pinnedMatchId == match.id,
+                    onClick = { onTogglePin(match.id) },
+                    testTag = "match_centre_pin_button",
+                  )
+                  LiveBadge(match.statusBadge)
+                }
+                MatchStatus.UPCOMING -> {
+                  Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                      text = match.statusBadge,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.warning,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                  }
+                }
+                MatchStatus.COMPLETED -> {
+                  Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                      text = match.statusBadge,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.onPrimaryContainer,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                  }
+                }
+                MatchStatus.ABANDONED -> {
+                  Surface(color = colors.error.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                      text = match.statusBadge,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.liveDot,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                  }
+                }
               }
             }
           }
@@ -687,6 +1067,13 @@ fun MatchCentreScreen(
             ) {
               match.recentBalls.take(6).forEach { BallOutcomeChip(it) }
             }
+          }
+          if (match.status == MatchStatus.LIVE && associatedTournament != null) {
+            ViewTournamentActionButton(
+              tournamentName = associatedTournament.name,
+              onClick = { onViewTournament(associatedTournament) },
+              testTag = "match_centre_view_tournament_button",
+            )
           }
         }
       }

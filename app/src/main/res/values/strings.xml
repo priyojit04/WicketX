@@ -97,4 +97,11 @@
     <string name="onboarding_slide3_title">Cricket. Beyond The Game.</string>
     <string name="onboarding_slide3_desc">From tournament management to player performances and detailed statistics, everything cricket lives here.</string>
     <string name="replay_onboarding_cta">Replay Welcome &amp; Onboarding</string>
+    <string name="all_live_matches_cta">All Live Matches</string>
+    <string name="all_live_matches_title">All Live Matches</string>
+    <string name="load_more_live_matches">Load More Live Matches</string>
+    <string name="abandoned_badge">ABANDONED</string>
+    <string name="view_tournament_cta">View Tournament</string>
+    <string name="tournament_details_title">Tournament Details</string>
+    <string name="tournament_matches_heading">Tournament Matches</string>
 </resources>

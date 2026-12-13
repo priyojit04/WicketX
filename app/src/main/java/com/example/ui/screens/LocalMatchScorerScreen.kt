@@ -77,6 +77,7 @@ fun LocalMatchScorerScreen(
   localMatches: List<LocalMatchRecord>,
   initialMatchId: String?,
   initialTournamentName: String? = null,
+  initialTournamentId: String? = null,
   pinnedMatchId: String,
   userPlayerProfile: PlayerProfileRecord? = null,
   isBusy: Boolean,
@@ -85,17 +86,21 @@ fun LocalMatchScorerScreen(
   onCreateMatch: (
     title: String,
     tournamentName: String,
+    tournamentId: String,
     venue: String,
     overs: Int,
     teamA: String,
     teamB: String,
     rosterPlayers: List<MatchPlayerSlot>,
+    initialStatus: String,
   ) -> Unit,
   onAddPlayerSlot: (LocalMatchRecord, MatchPlayerSlot) -> Unit = { _, _ -> },
   onRemovePlayerSlot: (LocalMatchRecord, String) -> Unit = { _, _ -> },
   onRecordBall: (LocalMatchRecord, String, String?, String?) -> Unit,
   onSwitchInnings: (LocalMatchRecord) -> Unit,
   onFinishMatch: (LocalMatchRecord) -> Unit,
+  onStartUpcomingMatch: (LocalMatchRecord) -> Unit = {},
+  onAbandonMatch: (LocalMatchRecord, String) -> Unit = { _, _ -> },
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
@@ -120,12 +125,13 @@ fun LocalMatchScorerScreen(
   }
 
   var tournamentInput by remember(initialTournamentName) {
-    mutableStateOf(initialTournamentName?.takeIf { it.isNotBlank() } ?: "WicketX Club Cup")
+    mutableStateOf(initialTournamentName?.takeIf { it.isNotBlank() } ?: "")
   }
   var teamAInput by remember { mutableStateOf("Metro Titans") }
   var teamBInput by remember { mutableStateOf("Strikers") }
   var venueInput by remember { mutableStateOf("Oval Ground 2") }
   var oversInput by remember { mutableStateOf("20") }
+  var initialStatus by remember { mutableStateOf("live") }
   var draftRoster by remember { mutableStateOf<List<MatchPlayerSlot>>(emptyList()) }
 
   var selectedStrikerSlotId by remember(activeRecord?.id, activeRecord?.battingTeamIndex) {
@@ -229,7 +235,8 @@ fun LocalMatchScorerScreen(
                 OutlinedTextField(
                   value = tournamentInput,
                   onValueChange = { tournamentInput = it },
-                  label = { Text("Tournament / Series Name") },
+                  label = { Text("Tournament Name (Optional)") },
+                  placeholder = { Text("Leave blank for independent match") },
                   singleLine = true,
                   modifier = Modifier.fillMaxWidth().testTag("scorer_tournament_input"),
                 )
@@ -262,6 +269,42 @@ fun LocalMatchScorerScreen(
                     singleLine = true,
                     modifier = Modifier.weight(0.6f),
                   )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(
+                    text = "Match Status",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant,
+                  )
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                      selected = initialStatus == "live",
+                      onClick = { initialStatus = "live" },
+                      label = { Text("Start Live") },
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          selectedContainerColor = colors.neonGreen,
+                          selectedLabelColor = colors.onNeonGreen,
+                          containerColor = colors.surfaceContainer,
+                          labelColor = colors.onSurfaceVariant,
+                        ),
+                      modifier = Modifier.testTag("scorer_initial_status_live"),
+                    )
+                    FilterChip(
+                      selected = initialStatus == "upcoming",
+                      onClick = { initialStatus = "upcoming" },
+                      label = { Text("Schedule Upcoming") },
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          selectedContainerColor = colors.warning,
+                          selectedLabelColor = colors.pitchBlack,
+                          containerColor = colors.surfaceContainer,
+                          labelColor = colors.onSurfaceVariant,
+                        ),
+                      modifier = Modifier.testTag("scorer_initial_status_upcoming"),
+                    )
+                  }
                 }
 
                 HorizontalDivider(color = colors.outlineVariant)
@@ -302,9 +345,16 @@ fun LocalMatchScorerScreen(
                     val tA = teamAInput.trim().ifEmpty { "Metro Titans" }
                     val tB = teamBInput.trim().ifEmpty { "Strikers" }
                     val v = venueInput.trim().ifEmpty { "Oval Ground 2" }
-                    val tourney = tournamentInput.trim().ifEmpty { "WicketX Club Cup" }
-                    onCreateMatch("$tA vs $tB", tourney, v, overs, tA, tB, draftRoster)
+                    val tourney = tournamentInput.trim()
+                    val resolvedTournamentId =
+                      if (tourney.isNotEmpty() && tourney.equals(initialTournamentName.orEmpty().trim(), ignoreCase = true)) {
+                        initialTournamentId.orEmpty()
+                      } else {
+                        ""
+                      }
+                    onCreateMatch("$tA vs $tB", tourney, resolvedTournamentId, v, overs, tA, tB, draftRoster, initialStatus)
                     draftRoster = emptyList()
+                    initialStatus = "live"
                     showCreateForm = false
                   },
                   enabled = !isBusy,
@@ -313,7 +363,11 @@ fun LocalMatchScorerScreen(
                 ) {
                   Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(8.dp))
-                  Text("Begin Live Scoring", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                  Text(
+                    text = if (initialStatus == "upcoming") "Schedule Upcoming Match" else "Begin Live Scoring",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                  )
                 }
               }
             }
@@ -375,14 +429,32 @@ fun LocalMatchScorerScreen(
                       color = colors.onSurfaceVariant,
                     )
                   }
-                  if (activeRecord.status == "live") LiveBadge("SCORING")
-                  else Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
-                    Text(
-                      text = "FINAL",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = colors.onPrimaryContainer,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+                  when (activeRecord.status) {
+                    "live" -> LiveBadge("SCORING")
+                    "upcoming" -> Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(6.dp)) {
+                      Text(
+                        text = "UPCOMING",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.warning,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      )
+                    }
+                    "abandoned" -> Surface(color = colors.error.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                      Text(
+                        text = "ABANDONED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.liveDot,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      )
+                    }
+                    else -> Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                      Text(
+                        text = "COMPLETED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                      )
+                    }
                   }
                 }
 
@@ -456,6 +528,83 @@ fun LocalMatchScorerScreen(
                       BallOutcomeChip(token)
                     }
                   }
+                }
+              }
+            }
+          }
+
+          if (activeRecord.status == "upcoming") {
+            item {
+              Card(
+                modifier = Modifier.fillMaxWidth().testTag("scorer_upcoming_actions_card"),
+                colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+                border = BorderStroke(1.dp, colors.warning.copy(alpha = 0.65f)),
+                shape = MaterialTheme.shapes.large,
+              ) {
+                Column(
+                  modifier = Modifier.padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Text(
+                    text = "Fixture Scheduled (Upcoming)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.warning,
+                  )
+                  Text(
+                    text = "Start this match when toss/play begins so it goes LIVE in the global feed for every user.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Button(
+                      onClick = { onStartUpcomingMatch(activeRecord) },
+                      enabled = !isBusy,
+                      colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("start_upcoming_match_button"),
+                    ) {
+                      Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(18.dp))
+                      Spacer(Modifier.width(6.dp))
+                      Text("Go Live")
+                    }
+                    OutlinedButton(
+                      onClick = { onAbandonMatch(activeRecord, "Match abandoned before play") },
+                      enabled = !isBusy,
+                      border = BorderStroke(1.dp, colors.liveDot),
+                      modifier = Modifier.weight(1f).height(48.dp).testTag("abandon_match_button"),
+                    ) {
+                      Text("Abandon", color = colors.liveDot)
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (activeRecord.status == "abandoned") {
+            item {
+              Card(
+                modifier = Modifier.fillMaxWidth().testTag("scorer_abandoned_card"),
+                colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+                border = BorderStroke(1.dp, colors.liveDot.copy(alpha = 0.7f)),
+                shape = MaterialTheme.shapes.large,
+              ) {
+                Column(
+                  modifier = Modifier.padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = "Match Abandoned",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.liveDot,
+                  )
+                  Text(
+                    text = activeRecord.resultText.ifBlank { "Match was abandoned and removed from Live Matches." },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                  )
                 }
               }
             }
@@ -643,6 +792,14 @@ fun LocalMatchScorerScreen(
                       Text("Complete Match", color = colors.neonGreen)
                     }
                   }
+                  OutlinedButton(
+                    onClick = { onAbandonMatch(activeRecord, "Match abandoned") },
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, colors.liveDot),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("abandon_match_button"),
+                  ) {
+                    Text("Mark Match Abandoned", color = colors.liveDot)
+                  }
                 }
               }
             }
@@ -677,13 +834,13 @@ fun LocalMatchScorerScreen(
                     RosterPlayerRow(
                       slot = slot,
                       teamName = if (slot.teamSide == 1L) activeRecord.teamAName else activeRecord.teamBName,
-                      canRemove = activeRecord.status == "live",
+                      canRemove = activeRecord.status == "live" || activeRecord.status == "upcoming",
                       onRemove = { onRemovePlayerSlot(activeRecord, slot.slotId) },
                     )
                   }
                 }
 
-                if (activeRecord.status == "live") {
+                if (activeRecord.status == "live" || activeRecord.status == "upcoming") {
                   HorizontalDivider(color = colors.outlineVariant)
                   RosterAddSection(
                     teamAName = activeRecord.teamAName,

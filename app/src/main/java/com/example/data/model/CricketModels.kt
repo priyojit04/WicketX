@@ -4,6 +4,7 @@ enum class MatchStatus {
   LIVE,
   UPCOMING,
   COMPLETED,
+  ABANDONED,
 }
 
 enum class MatchCategory(val label: String) {
@@ -118,6 +119,7 @@ data class CricketMatch(
   val id: String,
   val title: String,
   val seriesName: String,
+  val tournamentId: String = "",
   val venue: String,
   val formatLabel: String,
   val categories: List<MatchCategory>,

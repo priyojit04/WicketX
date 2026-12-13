@@ -529,3 +529,190 @@ test("Subscriptions, Transactions, History, and LocalMatchRecord remain strictly
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subscriptions").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("local_matches").get());
 });
+
+test("Global Feed (/matches & /tournaments): zero-data state and multi-user shared match visibility with creator-only mutations", async () => {
+  const assert = require("node:assert");
+  const priyojitDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const akashDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ramDb = testEnv.authenticatedContext("ram_789").firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // 1. Zero-data state: everyone sees 0 matches and 0 tournaments
+  for (const db of [priyojitDb, akashDb, ramDb, guestDb]) {
+    const emptyMatches = await assertSucceeds(db.collection("matches").get());
+    const emptyTournaments = await assertSucceeds(db.collection("tournaments").get());
+    assert.strictEqual(emptyMatches.size, 0);
+    assert.strictEqual(emptyTournaments.size, 0);
+  }
+
+  const baseMatchPayload = (uid, creatorName, title, teamA, teamB) => ({
+    userId: uid,
+    creatorName,
+    matchTitle: title,
+    tournamentName: "WicketX Global Cup",
+    tournamentId: "",
+    venue: "Eden Gardens",
+    totalOvers: 20,
+    teamAName: teamA,
+    teamBName: teamB,
+    battingTeamIndex: 1,
+    inningsNumber: 1,
+    teamARuns: 0,
+    teamAWickets: 0,
+    teamABalls: 0,
+    teamBRuns: 0,
+    teamBWickets: 0,
+    teamBBalls: 0,
+    recentBalls: [],
+    rosterPlayers: [],
+    statsSynced: false,
+    status: "live",
+    resultText: "1st innings in progress",
+    createdAt: created,
+    updatedAt: created,
+  });
+
+  // 2. Priyojit creates 1 match, Akash creates 2 matches; Ram creates nothing
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_priyojit_1").set(
+      baseMatchPayload(ALICE_UID, "Priyojit", "Kolkata XI vs Tigers", "Kolkata XI", "Tigers")
+    )
+  );
+  await assertSucceeds(
+    akashDb.collection("matches").doc("m_akash_1").set(
+      baseMatchPayload(BOB_UID, "Akash", "Mumbai Strikers vs Warriors", "Mumbai Strikers", "Warriors")
+    )
+  );
+  await assertSucceeds(
+    akashDb.collection("matches").doc("m_akash_2").set(
+      baseMatchPayload(BOB_UID, "Akash", "Delhi Royals vs Knights", "Delhi Royals", "Knights")
+    )
+  );
+
+  // 3. Priyojit, Akash, Ram (0 created), and Guest all read all 3 matches
+  for (const db of [priyojitDb, akashDb, ramDb, guestDb]) {
+    const snap = await assertSucceeds(db.collection("matches").get());
+    assert.strictEqual(snap.size, 3);
+  }
+
+  // 4. Creator can update score; non-creator (Ram) & Guest cannot mutate or delete Priyojit's match
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_priyojit_1").update({
+      teamARuns: 14,
+      teamABalls: 6,
+      recentBalls: ["4", "6", "4"],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    ramDb.collection("matches").doc("m_priyojit_1").update({
+      teamARuns: 99,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(ramDb.collection("matches").doc("m_priyojit_1").delete());
+  await assertFails(
+    guestDb.collection("matches").doc("m_guest_bad").set(
+      baseMatchPayload("guest", "Guest", "Invalid", "A", "B")
+    )
+  );
+  // Reject spoofed userId on create
+  await assertFails(
+    ramDb.collection("matches").doc("m_spoof").set(
+      baseMatchPayload(ALICE_UID, "Spoof", "Fake Match", "A", "B")
+    )
+  );
+});
+
+test("Match Status Transitions: supports upcoming -> live -> completed and live -> abandoned, blocks invalid statuses", async () => {
+  const assert = require("node:assert");
+  const priyojitDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+
+  const makePayload = (status, resultText) => ({
+    userId: ALICE_UID,
+    creatorName: "Priyojit",
+    matchTitle: "Bengal XI vs Titans",
+    tournamentName: "WicketX Cup",
+    tournamentId: "",
+    venue: "Eden Gardens",
+    totalOvers: 20,
+    teamAName: "Bengal XI",
+    teamBName: "Titans",
+    battingTeamIndex: 1,
+    inningsNumber: 1,
+    teamARuns: 0,
+    teamAWickets: 0,
+    teamABalls: 0,
+    teamBRuns: 0,
+    teamBWickets: 0,
+    teamBBalls: 0,
+    recentBalls: [],
+    rosterPlayers: [],
+    statsSynced: false,
+    status,
+    resultText,
+    createdAt: created,
+    updatedAt: created,
+  });
+
+  // Invalid status must be rejected
+  await assertFails(
+    priyojitDb.collection("matches").doc("m_invalid").set(makePayload("paused_hacked", "Bad status"))
+  );
+
+  // Upcoming -> Live -> Completed transition
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_flow_1").set(makePayload("upcoming", "Scheduled"))
+  );
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_flow_1").update({
+      status: "live",
+      resultText: "1st innings in progress",
+      updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_flow_1").update({
+      status: "completed",
+      teamARuns: 150,
+      resultText: "Bengal XI won",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Live -> Abandoned transition
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_flow_2").set(makePayload("live", "1st innings in progress"))
+  );
+  await assertSucceeds(
+    priyojitDb.collection("matches").doc("m_flow_2").update({
+      status: "abandoned",
+      resultText: "Match abandoned due to rain",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Completed & abandoned matches cannot be reverted back to live by non-admin creator
+  await assertFails(
+    priyojitDb.collection("matches").doc("m_flow_1").update({
+      status: "live",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    priyojitDb.collection("matches").doc("m_flow_2").update({
+      status: "live",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Query where("status", "==", "live") returns 0 matches now that m_flow_1 is completed & m_flow_2 is abandoned
+  const liveSnap = await assertSucceeds(
+    guestDb.collection("matches").where("status", "==", "live").get()
+  );
+  assert.strictEqual(liveSnap.size, 0);
+});
+

@@ -111,6 +111,44 @@ class AccessControlTest {
   }
 
   @Test
+  fun canManageMatchEnforcesCreatorOrAdminOwnership() {
+    val priyojitMatch =
+      com.example.data.model.LocalMatchRecord(
+        id = "m_priyojit",
+        userId = "uid-priyojit",
+        creatorName = "Priyojit",
+        matchTitle = "Priyojit XI vs Star XI",
+      )
+    val guestDash = WicketXUserDashboard.guestDashboard(publicMatches = listOf(priyojitMatch))
+    val priyojitDash =
+      WicketXUserDashboard(
+        accessRole = AccessRole.USER,
+        account = UserAccount(userId = "uid-priyojit", fullName = "Priyojit", role = "user"),
+        publicMatches = listOf(priyojitMatch),
+        statusSummary = freeSummary(),
+      )
+    val ramDash =
+      WicketXUserDashboard(
+        accessRole = AccessRole.USER,
+        account = UserAccount(userId = "uid-ram", fullName = "Ram", role = "user"),
+        publicMatches = listOf(priyojitMatch),
+        statusSummary = freeSummary(),
+      )
+    val adminDash =
+      WicketXUserDashboard(
+        accessRole = AccessRole.ADMIN,
+        account = UserAccount(userId = "uid-admin", fullName = "Admin", role = "admin"),
+        publicMatches = listOf(priyojitMatch),
+        statusSummary = freeSummary(),
+      )
+
+    assertFalse(guestDash.canManageMatch(priyojitMatch))
+    assertTrue(priyojitDash.canManageMatch(priyojitMatch))
+    assertFalse(ramDash.canManageMatch(priyojitMatch))
+    assertTrue(adminDash.canManageMatch(priyojitMatch))
+  }
+
+  @Test
   fun bowlingEconomyAndRosterTrackingComputeAccurately() {
     val batter =
       MatchPlayerSlot(

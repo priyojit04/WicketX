@@ -294,6 +294,7 @@ data class SubscriptionHistoryEntry(
 data class LocalMatchRecord(
   @DocumentId val id: String = "",
   val userId: String = "",
+  val creatorName: String = "",
   val matchTitle: String = "",
   val tournamentName: String = "",
   val tournamentId: String = "",
@@ -352,4 +353,174 @@ data class LocalMatchRecord(
   fun linkedPlayerCount(): Int = rosterPlayers.count { PlayerIdCodec.isLinkedSlot(it) }
 
   fun guestPlayerCount(): Int = rosterPlayers.count { !PlayerIdCodec.isLinkedSlot(it) }
+
+  fun belongsToTournament(tournament: TournamentRecord): Boolean {
+    val cleanId = tournamentId.trim()
+    if (cleanId.isNotEmpty() && tournament.id.isNotBlank()) {
+      return cleanId == tournament.id
+    }
+    val cleanName = tournamentName.trim()
+    return cleanName.isNotEmpty() && cleanName.equals(tournament.name.trim(), ignoreCase = true)
+  }
+
+  fun resolveAssociatedTournament(tournaments: List<TournamentRecord>): TournamentRecord? {
+    if (tournaments.isEmpty()) return null
+    val cleanId = tournamentId.trim()
+    if (cleanId.isNotEmpty()) {
+      tournaments.firstOrNull { it.id == cleanId }?.let { return it }
+    }
+    val cleanName = tournamentName.trim()
+    if (cleanName.isNotEmpty()) {
+      return tournaments.firstOrNull { it.name.trim().equals(cleanName, ignoreCase = true) }
+    }
+    return null
+  }
+
+  fun toCricketMatch(): CricketMatch {
+    val cleanTeamA = teamAName.ifBlank { "Team A" }
+    val cleanTeamB = teamBName.ifBlank { "Team B" }
+    val codeA = cleanTeamA.filter { it.isLetterOrDigit() }.take(3).uppercase().ifBlank { "TMA" }
+    val codeB = cleanTeamB.filter { it.isLetterOrDigit() }.take(3).uppercase().ifBlank { "TMB" }
+    val mappedStatus =
+      when (status) {
+        "completed" -> MatchStatus.COMPLETED
+        "upcoming" -> MatchStatus.UPCOMING
+        "abandoned" -> MatchStatus.ABANDONED
+        else -> MatchStatus.LIVE
+      }
+    val badge =
+      when (mappedStatus) {
+        MatchStatus.LIVE -> "LIVE"
+        MatchStatus.UPCOMING -> "UPCOMING"
+        MatchStatus.COMPLETED -> "COMPLETED"
+        MatchStatus.ABANDONED -> "ABANDONED"
+      }
+    val topBatter = rosterPlayers.maxByOrNull { it.runs }?.takeIf { it.runs > 0L || it.balls > 0L }
+    val topBowler = rosterPlayers.maxByOrNull { it.wickets * 100L - it.runsConceded }?.takeIf { it.wickets > 0L || it.bowlingBalls > 0L }
+    val performers =
+      buildList {
+        if (topBatter != null) add("${topBatter.playerName} ${topBatter.runs}(${topBatter.balls})")
+        if (topBowler != null) add("${topBowler.playerName} ${topBowler.wickets}/${topBowler.runsConceded}")
+      }.joinToString(" · ").ifBlank {
+        if (creatorName.isNotBlank()) "Scorer: $creatorName" else "Public WicketX Match"
+      }
+
+    val batters =
+      rosterPlayers
+        .filter { it.runs > 0L || it.balls > 0L }
+        .map { slot ->
+          BatterStat(
+            name = slot.playerName.ifBlank { "Batter" },
+            runs = slot.runs.toInt(),
+            balls = slot.balls.toInt(),
+            fours = slot.fours.toInt(),
+            sixes = slot.sixes.toInt(),
+            dismissal = if (PlayerIdCodec.isLinkedSlot(slot)) "ID: ${slot.playerUniqueId}" else "Club player",
+            isNotOut = mappedStatus == MatchStatus.LIVE,
+          )
+        }
+    val bowlers =
+      rosterPlayers
+        .filter { it.bowlingBalls > 0L || it.wickets > 0L || it.runsConceded > 0L }
+        .map { slot ->
+          BowlerStat(
+            name = slot.playerName.ifBlank { "Bowler" },
+            overs = oversDisplay(slot.bowlingBalls),
+            maidens = 0,
+            runs = slot.runsConceded.toInt(),
+            wickets = slot.wickets.toInt(),
+          )
+        }
+
+    return CricketMatch(
+      id = id,
+      title = matchTitle.ifBlank { "$cleanTeamA vs $cleanTeamB" },
+      seriesName = tournamentName.ifBlank { "WicketX Global Matchday" },
+      tournamentId = tournamentId,
+      venue = venue.ifBlank { "Local Ground" },
+      formatLabel = "${totalOvers} OV",
+      categories = listOf(MatchCategory.ALL, MatchCategory.DOMESTIC),
+      status = mappedStatus,
+      statusBadge = badge,
+      teamA =
+        TeamScore(
+          code = codeA,
+          name = cleanTeamA,
+          shortCode = codeA,
+          runs = teamARuns.toInt(),
+          wickets = teamAWickets.toInt(),
+          overs = oversDisplay(teamABalls),
+          yetToBat = mappedStatus == MatchStatus.UPCOMING,
+          tintKey = TeamTintKey.CLUB,
+        ),
+      teamB =
+        TeamScore(
+          code = codeB,
+          name = cleanTeamB,
+          shortCode = codeB,
+          runs = teamBRuns.toInt(),
+          wickets = teamBWickets.toInt(),
+          overs = oversDisplay(teamBBalls),
+          yetToBat = mappedStatus == MatchStatus.UPCOMING || (inningsNumber < 2L && teamBBalls == 0L && teamBRuns == 0L),
+          tintKey = TeamTintKey.RCB,
+        ),
+      summaryLine =
+        resultText.ifBlank {
+          when (mappedStatus) {
+            MatchStatus.LIVE -> "Match in progress"
+            MatchStatus.UPCOMING -> "Upcoming public fixture"
+            MatchStatus.COMPLETED -> "Match completed"
+            MatchStatus.ABANDONED -> "Match abandoned"
+          }
+        },
+      crr = if (mappedStatus == MatchStatus.LIVE) activeCrr() else "",
+      rrr = chaseRrr() ?: "",
+      recentBalls = recentBalls,
+      keyPerformers = performers,
+      startTime = if (mappedStatus == MatchStatus.UPCOMING) "Scheduled" else "",
+      isLocalClub = true,
+      battingCard = batters,
+      bowlingCard = bowlers,
+    )
+  }
 }
+
+data class GlobalFeedStats(
+  val totalMatches: Int = 0,
+  val liveMatches: Int = 0,
+  val upcomingMatches: Int = 0,
+  val completedMatches: Int = 0,
+  val abandonedMatches: Int = 0,
+  val totalTournaments: Int = 0,
+  val totalTeams: Int = 0,
+  val totalPlayers: Int = 0,
+  val totalRuns: Long = 0L,
+  val totalWickets: Long = 0L,
+) {
+  companion object {
+    fun from(
+      matches: List<LocalMatchRecord>,
+      tournaments: List<TournamentRecord>,
+      teams: List<TeamRecord>,
+      players: List<PlayerProfileRecord>,
+    ): GlobalFeedStats =
+      GlobalFeedStats(
+        totalMatches = matches.size,
+        liveMatches = matches.count { it.status == "live" },
+        upcomingMatches = matches.count { it.status == "upcoming" },
+        completedMatches = matches.count { it.status == "completed" },
+        abandonedMatches = matches.count { it.status == "abandoned" },
+        totalTournaments = tournaments.size,
+        totalTeams = teams.size,
+        totalPlayers = players.size,
+        totalRuns = matches.sumOf { it.teamARuns.coerceAtLeast(0L) + it.teamBRuns.coerceAtLeast(0L) },
+        totalWickets = matches.sumOf { it.teamAWickets.coerceAtLeast(0L) + it.teamBWickets.coerceAtLeast(0L) },
+      )
+  }
+}
+
+data class PaginatedLiveMatches(
+  val matches: List<LocalMatchRecord> = emptyList(),
+  val pageLimit: Long = 20L,
+  val hasMore: Boolean = false,
+)

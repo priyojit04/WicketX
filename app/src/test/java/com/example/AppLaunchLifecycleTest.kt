@@ -99,25 +99,19 @@ class AppLaunchLifecycleTest {
     }
     composeTestRule.onNodeWithTag("nav_matches").assertIsDisplayed()
 
-    // 2. Navigate to Matches tab, open a live Match Centre screen, and switch to Commentary tab
-    composeTestRule.onNodeWithTag("nav_matches").performClick()
+    // 2. Navigate to News tab, open an editorial article overlay, and verify overlay survives recreation
+    composeTestRule.onNodeWithTag("nav_news").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("live_cricket_matches_list")
-      .performScrollToNode(hasTestTag("match_card_ind_aus_3rd_t20i"))
-    composeTestRule.onNodeWithTag("match_card_ind_aus_3rd_t20i").performClick()
+    composeTestRule.onNodeWithTag("news_card_melbourne_pitch_report").assertIsDisplayed().performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("match_centre_back_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("match_centre_tab_commentary").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("match_centre_tab_commentary").assertIsSelected()
+    composeTestRule.onNodeWithTag("article_back_button").assertIsDisplayed()
 
     // 3. Simulate app backgrounding + OS process recreation via savedInstanceState
     restorationTester.emulateSavedInstanceStateRestore()
     composeTestRule.waitForIdle()
 
-    // Must immediately restore Match Centre + Commentary tab without showing Welcome or Onboarding again
-    composeTestRule.onNodeWithTag("match_centre_back_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("match_centre_tab_commentary").assertIsSelected()
+    // Must immediately restore NewsReader screen without showing Welcome or Onboarding again
+    composeTestRule.onNodeWithTag("article_back_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("welcome_showcase_screen").assertDoesNotExist()
     composeTestRule.onNodeWithTag("onboarding_pager_screen").assertDoesNotExist()
   }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,8 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,11 +52,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CricketMatch
 import com.example.data.model.EntitlementFeature
+import com.example.data.model.GlobalFeedStats
 import com.example.data.model.MatchCategory
 import com.example.data.model.MatchStatus
 import com.example.data.model.NewsArticle
-import com.example.data.model.PlayerProfile
-import com.example.data.model.TournamentSeries
+import com.example.data.model.PlayerProfileRecord
+import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.BallOutcomeChip
 import com.example.ui.components.LiveBadge
@@ -62,6 +65,7 @@ import com.example.ui.components.MatchCard
 import com.example.ui.components.PinScoreButton
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.TeamScoreRow
+import com.example.ui.components.ViewTournamentActionButton
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
 import com.example.ui.viewmodel.WicketXUserDashboard
@@ -79,19 +83,31 @@ fun HomeScreen(
   onTogglePin: (String) -> Unit,
   onScoreClubMatch: () -> Unit,
   onOpenAllMatches: () -> Unit,
+  onOpenAllLiveMatches: () -> Unit = onOpenAllMatches,
   onOpenSeries: (String?) -> Unit,
-  onOpenPlayer: (PlayerProfile) -> Unit,
+  onViewTournament: (TournamentRecord) -> Unit = {},
+  onOpenPlayer: (PlayerProfileRecord) -> Unit,
   onOpenNewsArticle: (NewsArticle) -> Unit,
   onOpenAllNews: () -> Unit,
   onOpenUpgrade: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
-  val allMatches = CricketCatalogData.matches
+  val allMatches =
+    remember(dashboard.publicMatches) {
+      dashboard.publicMatches.map { it.toCricketMatch() }
+    }
+  val tournamentByMatchId =
+    remember(dashboard.publicMatches, dashboard.publicTournaments) {
+      dashboard.publicMatches.associate { match ->
+        match.id to match.resolveAssociatedTournament(dashboard.publicTournaments)
+      }
+    }
+  val stats = dashboard.globalStats
   val favTeams = dashboard.account.favoriteTeams
   val reminders = dashboard.account.reminderMatchIds
 
   val teamFilteredMatches =
-    if (selectedTeamFilter == "All") {
+    if (selectedTeamFilter == "All" || allMatches.isEmpty()) {
       allMatches
     } else {
       val token = selectedTeamFilter.lowercase()
@@ -107,13 +123,15 @@ fun HomeScreen(
   val featuredMatch =
     teamFilteredMatches.firstOrNull { it.featured }
       ?: teamFilteredMatches.firstOrNull { it.status == MatchStatus.LIVE }
-      ?: allMatches.first()
+      ?: teamFilteredMatches.firstOrNull()
 
   val liveMatches =
     teamFilteredMatches.filter { m ->
       m.status == MatchStatus.LIVE &&
         (selectedLiveCategory == MatchCategory.ALL || m.categories.contains(selectedLiveCategory))
     }
+  val totalLiveCount = remember(allMatches) { allMatches.count { it.status == MatchStatus.LIVE } }
+  val previewLiveMatches = remember(liveMatches) { liveMatches.take(3) }
 
   val upcomingMatches = teamFilteredMatches.filter { it.status == MatchStatus.UPCOMING }
   val recentMatches = teamFilteredMatches.filter { it.status == MatchStatus.COMPLETED }
@@ -127,10 +145,19 @@ fun HomeScreen(
       modifier =
         Modifier
           .widthIn(max = 760.dp)
-          .fillMaxSize(),
+          .fillMaxSize()
+          .testTag("home_feed_list"),
       contentPadding = PaddingValues(vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+      // 0. Centralized Global Feed Statistics Strip
+      item {
+        GlobalStatsSummaryCard(
+          stats = stats,
+          modifier = Modifier.padding(horizontal = 16.dp),
+        )
+      }
+
       // 1. Favorite Teams Quick-Filter Strip
       item {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -216,34 +243,100 @@ fun HomeScreen(
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )
-          FeaturedLiveMatchCard(
-            match = featuredMatch,
-            isPinned = dashboard.account.pinnedMatchId == featuredMatch.id,
-            onTogglePin = { onTogglePin(featuredMatch.id) },
-            onOpenCentre = { onOpenMatchCentre(featuredMatch) },
-          )
+          if (featuredMatch != null) {
+            FeaturedLiveMatchCard(
+              match = featuredMatch,
+              isPinned = dashboard.account.pinnedMatchId == featuredMatch.id ||
+                dashboard.account.pinnedMatchId == "local:${featuredMatch.id}",
+              onTogglePin = { onTogglePin(featuredMatch.id) },
+              onOpenCentre = { onOpenMatchCentre(featuredMatch) },
+              associatedTournament = tournamentByMatchId[featuredMatch.id],
+              onViewTournament = onViewTournament,
+            )
+          } else {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("home_empty_matches_card"),
+              colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+              shape = MaterialTheme.shapes.large,
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.SportsCricket,
+                    contentDescription = null,
+                    tint = colors.neonGreen,
+                  )
+                  Text(
+                    text = "0 Matches in Global Feed",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                Text(
+                  text = "No public matches exist in the database yet. Start scoring a match and it will appear live for all users.",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.onSurfaceVariant,
+                )
+                Button(
+                  onClick = onScoreClubMatch,
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = colors.neonGreen,
+                      contentColor = colors.onNeonGreen,
+                    ),
+                  shape = MaterialTheme.shapes.small,
+                  modifier = Modifier.testTag("home_empty_score_match_button"),
+                ) {
+                  Icon(imageVector = Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = stringResource(id = R.string.score_match),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+            }
+          }
+
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            val upcomingPeek = upcomingMatches.firstOrNull() ?: allMatches.first { it.status == MatchStatus.UPCOMING }
-            val topSeries = CricketCatalogData.seriesList.first()
+            val upcomingPeek = upcomingMatches.firstOrNull()
+            val topTournament = dashboard.publicTournaments.firstOrNull()
             MiniHighlightTile(
               badgeText = stringResource(id = R.string.upcoming_badge),
-              title = upcomingPeek.title,
-              subtitle = "Starts ${upcomingPeek.startTime}",
+              title = upcomingPeek?.title ?: "0 Upcoming",
+              subtitle =
+                if (upcomingPeek != null) "Starts ${upcomingPeek.startTime.ifBlank { "Soon" }}"
+                else "No scheduled fixtures",
               isAccent = false,
               testTag = "mini_tile_upcoming",
-              onClick = { onOpenMatchCentre(upcomingPeek) },
+              onClick = {
+                if (upcomingPeek != null) onOpenMatchCentre(upcomingPeek) else onOpenAllMatches()
+              },
               modifier = Modifier.weight(1f),
             )
             MiniHighlightTile(
               badgeText = stringResource(id = R.string.tournament_badge),
-              title = topSeries.name,
-              subtitle = "Points & NRR",
+              title = topTournament?.name ?: "0 Tournaments",
+              subtitle =
+                if (topTournament != null) {
+                  "${topTournament.formatTag} · ${topTournament.registeredTeamIds.size}/${topTournament.maxTeams} Teams"
+                } else {
+                  "No active tournaments"
+                },
               isAccent = true,
               testTag = "mini_tile_tournament",
-              onClick = { onOpenSeries(topSeries.id) },
+              onClick = { onOpenSeries(topTournament?.id) },
               modifier = Modifier.weight(1f),
             )
           }
@@ -303,15 +396,15 @@ fun HomeScreen(
         }
       }
 
-      // 3. Live Matches + Category Chips
+      // 3. Live Matches + Category Chips (Limited Home Preview + All Live Matches CTA)
       item {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Box(modifier = Modifier.padding(horizontal = 16.dp)) {
             SectionHeaderRow(
-              title = stringResource(id = R.string.live_matches_title),
-              actionLabel = stringResource(id = R.string.see_all),
-              testTag = "home_live_see_all",
-              onActionClick = onOpenAllMatches,
+              title = "Live Matches: ${liveMatches.size}",
+              actionLabel = stringResource(id = R.string.all_live_matches_cta),
+              testTag = "home_all_live_matches_link",
+              onActionClick = onOpenAllLiveMatches,
             )
           }
           LazyRow(
@@ -348,31 +441,137 @@ fun HomeScreen(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .padding(horizontal = 16.dp),
+                  .padding(horizontal = 16.dp)
+                  .testTag("home_empty_live_matches_card"),
               colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
               border = BorderStroke(1.dp, colors.outlineVariant),
+              shape = MaterialTheme.shapes.large,
             ) {
-              Text(
-                text = "No live matches in ${selectedLiveCategory.label} right now. Check All or upcoming fixtures.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
+              Column(
                 modifier = Modifier.padding(16.dp),
-              )
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.SportsCricket,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Text(
+                    text = "Live Matches: 0",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                Text(
+                  text =
+                    when {
+                      totalLiveCount == 0 ->
+                        "No matches are live right now. Real-time scores update automatically when play begins."
+                      selectedLiveCategory != MatchCategory.ALL ->
+                        "0 live matches in ${selectedLiveCategory.label} right now."
+                      else ->
+                        "0 live matches match your current team filter."
+                    },
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  OutlinedButton(
+                    onClick = onOpenAllLiveMatches,
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.testTag("home_all_live_matches_button"),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.all_live_matches_cta),
+                      style = MaterialTheme.typography.labelLarge,
+                      color = colors.neonGreen,
+                    )
+                  }
+                  if (selectedLiveCategory != MatchCategory.ALL && totalLiveCount > 0) {
+                    OutlinedButton(
+                      onClick = { onSelectLiveCategory(MatchCategory.ALL) },
+                      border = BorderStroke(1.dp, colors.outlineVariant),
+                      shape = MaterialTheme.shapes.small,
+                    ) {
+                      Text(
+                        text = stringResource(id = R.string.show_all_live),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
+                  } else {
+                    Button(
+                      onClick = onScoreClubMatch,
+                      colors =
+                        ButtonDefaults.buttonColors(
+                          containerColor = colors.neonGreen,
+                          contentColor = colors.onNeonGreen,
+                        ),
+                      shape = MaterialTheme.shapes.small,
+                      modifier = Modifier.testTag("home_live_empty_score_button"),
+                    ) {
+                      Icon(imageVector = Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(
+                        text = stringResource(id = R.string.score_match),
+                        style = MaterialTheme.typography.labelLarge,
+                      )
+                    }
+                  }
+                }
+              }
             }
           } else {
             Column(
               modifier = Modifier.padding(horizontal = 16.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-              liveMatches.forEach { match ->
+              previewLiveMatches.forEach { match ->
                 MatchCard(
                   match = match,
                   isReminded = reminders.contains(match.id),
                   onOpenCentre = onOpenMatchCentre,
                   onToggleReminder = onToggleReminder,
                   onScoreClubMatch = onScoreClubMatch,
-                  isPinned = dashboard.account.pinnedMatchId == match.id,
+                  isPinned = dashboard.account.pinnedMatchId == match.id ||
+                    dashboard.account.pinnedMatchId == "local:${match.id}",
                   onTogglePin = onTogglePin,
+                  associatedTournament = tournamentByMatchId[match.id],
+                  onViewTournament = onViewTournament,
+                )
+              }
+              if (liveMatches.size > previewLiveMatches.size) {
+                Text(
+                  text = "Showing ${previewLiveMatches.size} of ${liveMatches.size} live matches",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                  modifier = Modifier.testTag("home_live_preview_count_note"),
+                )
+              }
+              OutlinedButton(
+                onClick = onOpenAllLiveMatches,
+                border = BorderStroke(1.dp, colors.neonGreen),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().testTag("home_all_live_matches_button"),
+              ) {
+                Text(
+                  text = "${stringResource(id = R.string.all_live_matches_cta)} ($totalLiveCount)",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = colors.neonGreen,
+                  fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                  contentDescription = null,
+                  tint = colors.neonGreen,
+                  modifier = Modifier.size(16.dp),
                 )
               }
             }
@@ -387,19 +586,34 @@ fun HomeScreen(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           SectionHeaderRow(
-            title = stringResource(id = R.string.upcoming_matches_title),
+            title = "${stringResource(id = R.string.upcoming_matches_title)} (${upcomingMatches.size})",
             actionLabel = stringResource(id = R.string.schedule_label),
             testTag = "home_upcoming_schedule",
             onActionClick = onOpenAllMatches,
           )
-          upcomingMatches.forEach { match ->
-            MatchCard(
-              match = match,
-              isReminded = reminders.contains(match.id),
-              onOpenCentre = onOpenMatchCentre,
-              onToggleReminder = onToggleReminder,
-              onScoreClubMatch = onScoreClubMatch,
-            )
+          if (upcomingMatches.isEmpty()) {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Text(
+                text = "0 upcoming matches scheduled.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
+          } else {
+            upcomingMatches.forEach { match ->
+              MatchCard(
+                match = match,
+                isReminded = reminders.contains(match.id),
+                onOpenCentre = onOpenMatchCentre,
+                onToggleReminder = onToggleReminder,
+                onScoreClubMatch = onScoreClubMatch,
+              )
+            }
           }
         }
       }
@@ -411,71 +625,141 @@ fun HomeScreen(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           SectionHeaderRow(
-            title = stringResource(id = R.string.recent_results_title),
+            title = "${stringResource(id = R.string.recent_results_title)} (${recentMatches.size})",
             actionLabel = stringResource(id = R.string.archive_label),
             testTag = "home_recent_archive",
             onActionClick = onOpenAllMatches,
           )
-          recentMatches.forEach { match ->
-            MatchCard(
-              match = match,
-              isReminded = false,
-              onOpenCentre = onOpenMatchCentre,
-              onToggleReminder = onToggleReminder,
-              onScoreClubMatch = onScoreClubMatch,
-            )
-          }
-        }
-      }
-
-      // 6. Trending Now (Players)
-      item {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-            SectionHeaderRow(
-              title = stringResource(id = R.string.trending_now_title),
-              actionLabel = stringResource(id = R.string.explore_label),
-              testTag = "home_trending_explore",
-              onActionClick = { onOpenPlayer(CricketCatalogData.trendingPlayers.first()) },
-            )
-          }
-          LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            items(CricketCatalogData.trendingPlayers) { player ->
-              TrendingPlayerCard(
-                player = player,
-                isFollowed = dashboard.account.favoritePlayers.contains(player.name),
-                onClick = { onOpenPlayer(player) },
+          if (recentMatches.isEmpty()) {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Text(
+                text = "0 completed results recorded yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
+          } else {
+            recentMatches.forEach { match ->
+              MatchCard(
+                match = match,
+                isReminded = false,
+                onOpenCentre = onOpenMatchCentre,
+                onToggleReminder = onToggleReminder,
+                onScoreClubMatch = onScoreClubMatch,
               )
             }
           }
         }
       }
 
-      // 7. Popular Tournaments
+      // 6. Trending Now (Real Registered Players from Database)
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            SectionHeaderRow(
+              title = "${stringResource(id = R.string.trending_now_title)} (${dashboard.publicPlayers.size})",
+              actionLabel = stringResource(id = R.string.explore_label),
+              testTag = "home_trending_explore",
+              onActionClick = {
+                val first = dashboard.publicPlayers.firstOrNull()
+                if (first != null) onOpenPlayer(first) else onOpenAllMatches()
+              },
+            )
+          }
+          if (dashboard.publicPlayers.isEmpty()) {
+            Card(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp)
+                  .testTag("home_empty_players_card"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Text(
+                text = "0 registered players in the global directory yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
+          } else {
+            LazyRow(
+              contentPadding = PaddingValues(horizontal = 16.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              items(dashboard.publicPlayers, key = { it.playerUniqueId.ifBlank { it.id } }) { player ->
+                TrendingPublicPlayerCard(
+                  player = player,
+                  isFollowed = dashboard.account.favoritePlayers.contains(player.displayName),
+                  onClick = { onOpenPlayer(player) },
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // 7. Global Public Tournaments
       item {
         Column(
           modifier = Modifier.padding(horizontal = 16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           SectionHeaderRow(
-            title = stringResource(id = R.string.popular_tournaments_title),
+            title = "${stringResource(id = R.string.popular_tournaments_title)} (${dashboard.publicTournaments.size})",
             actionLabel = stringResource(id = R.string.all_series_label),
             testTag = "home_tournaments_all",
             onActionClick = { onOpenSeries(null) },
           )
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            CricketCatalogData.seriesList.forEach { series ->
-              TournamentHighlightCard(
-                series = series,
-                onClick = { onOpenSeries(series.id) },
-                modifier = Modifier.weight(1f),
-              )
+          if (dashboard.publicTournaments.isEmpty()) {
+            Card(
+              onClick = { onOpenSeries(null) },
+              modifier = Modifier.fillMaxWidth().testTag("home_empty_tournaments_card"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+              shape = MaterialTheme.shapes.large,
+            ) {
+              Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = "0 Public Tournaments",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "No tournaments created yet. Open Series to host a new public tournament.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                )
+              }
+            }
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              dashboard.publicTournaments.take(4).chunked(2).forEach { rowItems ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  rowItems.forEach { tournament ->
+                    PublicTournamentHighlightCard(
+                      tournament = tournament,
+                      onClick = { onOpenSeries(tournament.id) },
+                      modifier = Modifier.weight(1f),
+                    )
+                  }
+                  if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                  }
+                }
+              }
             }
           }
         }
@@ -503,11 +787,109 @@ fun HomeScreen(
 }
 
 @Composable
+private fun GlobalStatsSummaryCard(
+  stats: GlobalFeedStats,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Card(
+    modifier = modifier.fillMaxWidth().testTag("global_stats_card"),
+    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+    border = BorderStroke(1.dp, colors.outlineVariant),
+    shape = MaterialTheme.shapes.large,
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Global Matchday Stats",
+          style = MaterialTheme.typography.titleMedium,
+          color = colors.neonGreen,
+        )
+        Text(
+          text = "${stats.totalTeams} Teams · ${stats.totalPlayers} Players",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.onSurfaceVariant,
+        )
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        GlobalStatCell(
+          label = "Matches",
+          value = "${stats.totalMatches}",
+          testTag = "global_stat_matches",
+          modifier = Modifier.weight(1f),
+        )
+        GlobalStatCell(
+          label = "Live",
+          value = "${stats.liveMatches}",
+          testTag = "global_stat_live",
+          highlight = stats.liveMatches > 0,
+          modifier = Modifier.weight(1f),
+        )
+        GlobalStatCell(
+          label = "Tournaments",
+          value = "${stats.totalTournaments}",
+          testTag = "global_stat_tournaments",
+          modifier = Modifier.weight(1f),
+        )
+        GlobalStatCell(
+          label = "Total Runs",
+          value = "${stats.totalRuns}",
+          testTag = "global_stat_runs",
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun GlobalStatCell(
+  label: String,
+  value: String,
+  testTag: String,
+  highlight: Boolean = false,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  Column(
+    modifier = modifier,
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Text(
+      text = value,
+      style = WicketXScoreTypography.ScoreMd,
+      color = if (highlight) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.testTag(testTag),
+    )
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = colors.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
+@Composable
 private fun FeaturedLiveMatchCard(
   match: CricketMatch,
   isPinned: Boolean,
   onTogglePin: () -> Unit,
   onOpenCentre: () -> Unit,
+  associatedTournament: TournamentRecord? = null,
+  onViewTournament: ((TournamentRecord) -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   Card(
@@ -534,7 +916,39 @@ private fun FeaturedLiveMatchCard(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.weight(1f),
         ) {
-          LiveBadge(match.statusBadge)
+          when (match.status) {
+            MatchStatus.LIVE -> LiveBadge(match.statusBadge)
+            MatchStatus.UPCOMING -> {
+              Surface(color = colors.surfaceContainerHigh, shape = RoundedCornerShape(6.dp)) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.warning,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
+            }
+            MatchStatus.COMPLETED -> {
+              Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
+            }
+            MatchStatus.ABANDONED -> {
+              Surface(color = colors.error.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.liveDot,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
+            }
+          }
           Text(
             text = match.title,
             style = MaterialTheme.typography.titleMedium,
@@ -547,11 +961,13 @@ private fun FeaturedLiveMatchCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          PinScoreButton(
-            isPinned = isPinned,
-            onClick = onTogglePin,
-            testTag = "featured_pin_button",
-          )
+          if (match.status == MatchStatus.LIVE) {
+            PinScoreButton(
+              isPinned = isPinned,
+              onClick = onTogglePin,
+              testTag = "featured_pin_button",
+            )
+          }
           Surface(
             color = colors.surfaceContainerHigh,
             shape = RoundedCornerShape(6.dp),
@@ -572,7 +988,7 @@ private fun FeaturedLiveMatchCard(
       Text(
         text = match.summaryLine,
         style = MaterialTheme.typography.titleMedium,
-        color = colors.neonGreen,
+        color = if (match.status == MatchStatus.ABANDONED) colors.warning else colors.neonGreen,
       )
 
       if (match.crr.isNotBlank() || match.rrr.isNotBlank()) {
@@ -659,6 +1075,14 @@ private fun FeaturedLiveMatchCard(
           )
         }
       }
+
+      if (match.status == MatchStatus.LIVE && associatedTournament != null && onViewTournament != null) {
+        ViewTournamentActionButton(
+          tournamentName = associatedTournament.name,
+          onClick = { onViewTournament(associatedTournament) },
+          testTag = "view_tournament_featured_button",
+        )
+      }
     }
   }
 }
@@ -715,18 +1139,26 @@ private fun MiniHighlightTile(
 }
 
 @Composable
-private fun TrendingPlayerCard(
-  player: PlayerProfile,
+private fun TrendingPublicPlayerCard(
+  player: PlayerProfileRecord,
   isFollowed: Boolean,
   onClick: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
+  val initials =
+    player.displayName
+      .trim()
+      .split(" ")
+      .filter { it.isNotBlank() }
+      .take(2)
+      .joinToString("") { it.first().uppercase() }
+      .ifBlank { "WX" }
   Card(
     onClick = onClick,
     modifier =
       Modifier
         .width(168.dp)
-        .testTag("player_card_${player.id}"),
+        .testTag("player_card_${player.playerUniqueId.ifBlank { player.id }}"),
     colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
     border = BorderStroke(1.dp, if (isFollowed) colors.neonGreen else colors.outlineVariant),
     shape = MaterialTheme.shapes.large,
@@ -749,7 +1181,7 @@ private fun TrendingPlayerCard(
               .background(colors.surfaceContainerHigh),
         ) {
           Text(
-            text = player.initials,
+            text = initials,
             style = MaterialTheme.typography.titleMedium,
             color = colors.neonGreen,
             fontWeight = FontWeight.Bold,
@@ -765,14 +1197,14 @@ private fun TrendingPlayerCard(
         }
       }
       Text(
-        text = player.name,
+        text = player.displayName.ifBlank { player.playerUniqueId },
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
       Text(
-        text = player.liveHighlight,
+        text = "${player.totalRuns}R · ${player.wickets}W",
         style = WicketXScoreTypography.ScoreSm,
         color = colors.neonGreen,
       )
@@ -781,15 +1213,15 @@ private fun TrendingPlayerCard(
 }
 
 @Composable
-private fun TournamentHighlightCard(
-  series: TournamentSeries,
+private fun PublicTournamentHighlightCard(
+  tournament: TournamentRecord,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val colors = WicketXThemeTokens.colors
   Card(
     onClick = onClick,
-    modifier = modifier.testTag("tournament_card_${series.id}"),
+    modifier = modifier.testTag("tournament_card_${tournament.id}"),
     colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
     border = BorderStroke(1.dp, colors.outlineVariant),
     shape = MaterialTheme.shapes.large,
@@ -804,7 +1236,7 @@ private fun TournamentHighlightCard(
         modifier = Modifier.fillMaxWidth(),
       ) {
         Icon(
-          imageVector = if (series.formatTag == "T20") Icons.Filled.EmojiEvents else Icons.Filled.Public,
+          imageVector = if (tournament.formatTag == "T20") Icons.Filled.EmojiEvents else Icons.Filled.Public,
           contentDescription = null,
           tint = colors.neonGreen,
           modifier = Modifier.size(20.dp),
@@ -814,7 +1246,7 @@ private fun TournamentHighlightCard(
           shape = RoundedCornerShape(6.dp),
         ) {
           Text(
-            text = series.formatTag,
+            text = tournament.formatTag,
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -822,14 +1254,18 @@ private fun TournamentHighlightCard(
         }
       }
       Text(
-        text = series.name,
+        text = tournament.name,
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
       Text(
-        text = series.subtitle,
+        text = "${tournament.venue.ifBlank { "Open Ground" }} · ${tournament.registeredTeamIds.size}/${tournament.maxTeams} Teams",
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }

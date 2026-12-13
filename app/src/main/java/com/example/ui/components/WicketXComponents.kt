@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PushPin
@@ -62,6 +64,7 @@ import com.example.data.model.MatchStatus
 import com.example.data.model.SubscriptionBadge
 import com.example.data.model.TeamScore
 import com.example.data.model.TeamTintKey
+import com.example.data.model.TournamentRecord
 import com.example.notifications.PinnedScoreSummary
 import com.example.ui.theme.TeamAustraliaGold
 import com.example.ui.theme.TeamBanGreen
@@ -615,6 +618,54 @@ fun PinnedLiveScoreBar(
 }
 
 @Composable
+fun ViewTournamentActionButton(
+  tournamentName: String,
+  onClick: () -> Unit,
+  testTag: String,
+  modifier: Modifier = Modifier,
+) {
+  val colors = WicketXThemeTokens.colors
+  OutlinedButton(
+    onClick = onClick,
+    border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.65f)),
+    shape = MaterialTheme.shapes.small,
+    modifier = modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag(testTag),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.EmojiEvents,
+      contentDescription = null,
+      tint = colors.neonGreen,
+      modifier = Modifier.size(16.dp),
+    )
+    Spacer(modifier = Modifier.width(6.dp))
+    Text(
+      text = stringResource(id = R.string.view_tournament_cta),
+      style = MaterialTheme.typography.labelLarge,
+      color = colors.neonGreen,
+      fontWeight = FontWeight.Bold,
+    )
+    if (tournamentName.isNotBlank()) {
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = "· $tournamentName",
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+    }
+    Spacer(modifier = Modifier.width(6.dp))
+    Icon(
+      imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+      contentDescription = null,
+      tint = colors.neonGreen,
+      modifier = Modifier.size(16.dp),
+    )
+  }
+}
+
+@Composable
 fun MatchCard(
   match: CricketMatch,
   isReminded: Boolean,
@@ -623,6 +674,8 @@ fun MatchCard(
   onScoreClubMatch: () -> Unit,
   isPinned: Boolean = false,
   onTogglePin: ((String) -> Unit)? = null,
+  associatedTournament: TournamentRecord? = null,
+  onViewTournament: ((TournamentRecord) -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   val isLive = match.status == MatchStatus.LIVE
@@ -714,6 +767,19 @@ fun MatchCard(
                 )
               }
             }
+            MatchStatus.ABANDONED -> {
+              Surface(
+                color = colors.error.copy(alpha = 0.2f),
+                shape = RoundedCornerShape(6.dp),
+              ) {
+                Text(
+                  text = match.statusBadge,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.liveDot,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
+            }
           }
         }
       }
@@ -781,6 +847,7 @@ fun MatchCard(
           when (match.status) {
             MatchStatus.LIVE, MatchStatus.COMPLETED -> colors.neonGreen
             MatchStatus.UPCOMING -> colors.onSurfaceVariant
+            MatchStatus.ABANDONED -> colors.warning
           },
       )
 
@@ -895,6 +962,15 @@ fun MatchCard(
             }
           }
         }
+      }
+
+      if (isLive && associatedTournament != null && onViewTournament != null) {
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.7f))
+        ViewTournamentActionButton(
+          tournamentName = associatedTournament.name,
+          onClick = { onViewTournament(associatedTournament) },
+          testTag = "view_tournament_button_${match.id}",
+        )
       }
     }
   }
