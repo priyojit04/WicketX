@@ -21,15 +21,15 @@ class OnboardingPreferences(
     prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
 
   override fun markOnboardingCompleted() {
-    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).apply()
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).commit()
   }
 
   override fun resetOnboarding() {
-    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, false).apply()
+    prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, false).commit()
   }
 
   companion object {
     const val PREFS_NAME = "wicketx_onboarding_prefs"
-    const val KEY_ONBOARDING_COMPLETED = "onboarding_v3_completed"
+    const val KEY_ONBOARDING_COMPLETED = "onboarding_v4_completed"
   }
 }

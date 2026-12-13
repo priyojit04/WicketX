@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -468,6 +469,28 @@ fun ProfileTabScreen(
               }
             }
           }
+        }
+      }
+
+      // Quick Replay Entry for Welcome & Onboarding
+      item {
+        OutlinedButton(
+          onClick = onReplayOnboarding,
+          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("replay_onboarding_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.SportsCricket,
+            contentDescription = null,
+            tint = colors.neonGreen,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = stringResource(id = R.string.replay_onboarding_cta),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.neonGreen,
+          )
         }
       }
 
@@ -1264,24 +1287,6 @@ fun ProfileTabScreen(
                 color = colors.neonGreen,
               )
             }
-          }
-        }
-      }
-
-      item {
-        Box(
-          modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          TextButton(
-            onClick = onReplayOnboarding,
-            modifier = Modifier.testTag("replay_onboarding_button"),
-          ) {
-            Text(
-              text = stringResource(id = R.string.replay_onboarding_cta),
-              style = MaterialTheme.typography.labelLarge,
-              color = colors.onSurfaceVariant,
-            )
           }
         }
       }

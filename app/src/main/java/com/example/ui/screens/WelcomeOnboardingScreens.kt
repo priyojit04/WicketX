@@ -262,13 +262,13 @@ fun WelcomeShowcaseScreen(
   val colors = WicketXThemeTokens.colors
   val density = LocalDensity.current.density
 
-  // Step 1: Completely dark screen -> Step 2-6 choreographed animatables
-  val floodlightIntensity = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val turfReveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
-  val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.66f) }
-  val logoAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+  // Step 1: Soft dark stadium silhouette -> Step 2-6 choreographed animatables
+  val floodlightIntensity = remember { Animatable(if (reducedMotion) 1f else 0.12f) }
+  val turfReveal = remember { Animatable(if (reducedMotion) 1f else 0.12f) }
+  val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.72f) }
+  val logoAlpha = remember { Animatable(if (reducedMotion) 1f else 0.15f) }
   val logoTiltX = remember { Animatable(if (reducedMotion) 0f else 14f) }
-  val logoGlowRadius = remember { Animatable(if (reducedMotion) 1f else 0f) }
+  val logoGlowRadius = remember { Animatable(if (reducedMotion) 1f else 0.15f) }
   val logoSheenProgress = remember { Animatable(if (reducedMotion) 1.5f else -0.4f) }
 
   val ballFlightProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
@@ -314,13 +314,13 @@ fun WelcomeShowcaseScreen(
 
   LaunchedEffect(reducedMotion) {
     if (reducedMotion) {
-      delay(1450L)
+      delay(2200L)
       onAutoAdvance()
       return@LaunchedEffect
     }
 
-    // 1. Brief blackout beat before stadium lights power up
-    delay(160L)
+    // 1. Brief dramatic beat as stadium floodlights power up
+    delay(140L)
 
     // 2. Floodlights & turf glow gradually ignite
     launch {
@@ -410,8 +410,8 @@ fun WelcomeShowcaseScreen(
       taglineTranslateY.animateTo(0f, animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing))
     }
 
-    // 7. Hold briefly so the completed sports identity lands before transitioning cleanly
-    delay(1550L)
+    // 7. Hold cleanly so the completed sports identity lands before transitioning
+    delay(2200L)
     onAutoAdvance()
   }
 
@@ -826,12 +826,13 @@ private fun quadraticBezier(p0: Offset, p1: Offset, p2: Offset, t: Float): Offse
 
 @Composable
 fun OnboardingPagerScreen(
+  initialPage: Int = 0,
   reducedMotion: Boolean = rememberReducedMotionEnabled(),
   onComplete: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
   val scope = rememberCoroutineScope()
-  val pagerState = rememberPagerState(pageCount = { WicketXOnboardingSlides.size })
+  val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { WicketXOnboardingSlides.size })
   val isLastSlide = pagerState.currentPage == WicketXOnboardingSlides.lastIndex
 
   BackHandler(enabled = pagerState.currentPage > 0) {
@@ -2046,11 +2047,36 @@ private fun WelcomeShowcasePreview() {
   }
 }
 
-@Preview(showBackground = true, name = "WicketX Onboarding")
+@Preview(showBackground = true, name = "Onboarding Slide 1 - Welcome")
 @Composable
-private fun OnboardingPagerPreview() {
+private fun OnboardingSlide1Preview() {
   WicketXTheme {
     OnboardingPagerScreen(
+      initialPage = 0,
+      reducedMotion = true,
+      onComplete = {},
+    )
+  }
+}
+
+@Preview(showBackground = true, name = "Onboarding Slide 2 - Live")
+@Composable
+private fun OnboardingSlide2Preview() {
+  WicketXTheme {
+    OnboardingPagerScreen(
+      initialPage = 1,
+      reducedMotion = true,
+      onComplete = {},
+    )
+  }
+}
+
+@Preview(showBackground = true, name = "Onboarding Slide 3 - Universe")
+@Composable
+private fun OnboardingSlide3Preview() {
+  WicketXTheme {
+    OnboardingPagerScreen(
+      initialPage = 2,
       reducedMotion = true,
       onComplete = {},
     )

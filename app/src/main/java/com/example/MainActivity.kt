@@ -261,7 +261,9 @@ fun WicketXRootApp(initialOpenMatchId: String? = null) {
   val onboardingPrefs = remember(context) { OnboardingPreferences(context) }
   val currentUser by authStateFlow().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
-  var showIntroFlow by rememberSaveable { mutableStateOf(!onboardingPrefs.isOnboardingCompleted()) }
+  var showIntroFlow by rememberSaveable(OnboardingPreferences.KEY_ONBOARDING_COMPLETED) {
+    mutableStateOf(!onboardingPrefs.isOnboardingCompleted())
+  }
   var pendingOpenMatchId by remember { mutableStateOf(initialOpenMatchId) }
   val activity = context.findActivity() as? ComponentActivity
   DisposableEffect(activity) {
@@ -270,6 +272,9 @@ fun WicketXRootApp(initialOpenMatchId: String? = null) {
         val openId = newIntent.getStringExtra(LiveScorePinNotifier.EXTRA_OPEN_MATCH_ID)
         if (!openId.isNullOrBlank()) {
           pendingOpenMatchId = openId
+        }
+        if (!onboardingPrefs.isOnboardingCompleted()) {
+          showIntroFlow = true
         }
       }
     activity?.addOnNewIntentListener(listener)
