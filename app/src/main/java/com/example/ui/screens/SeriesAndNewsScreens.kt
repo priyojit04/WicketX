@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +92,7 @@ fun SeriesTabScreen(
   onPlayTournamentMatch: (tournamentName: String, tournamentId: String) -> Unit = { _, _ -> },
 ) {
   val colors = WicketXThemeTokens.colors
-  var selectedId by remember(initialSeriesId) {
+  var selectedId by rememberSaveable(initialSeriesId) {
     mutableStateOf(initialSeriesId ?: CricketCatalogData.seriesList.first().id)
   }
   val activeSeries =

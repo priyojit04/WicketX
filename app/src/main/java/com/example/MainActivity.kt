@@ -73,6 +73,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +92,7 @@ import androidx.core.util.Consumer
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -100,6 +103,9 @@ import com.example.data.model.EntitlementFeature
 import com.example.data.model.NewsArticle
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SubscriptionPlanId
+import com.example.data.preferences.AppLaunchSessionManager
+import com.example.data.preferences.AppLaunchSessionStore
+import com.example.data.preferences.LaunchDisposition
 import com.example.data.preferences.OnboardingPreferences
 import com.example.data.repository.CricketCatalogData
 import com.example.data.repository.WicketXRepository
@@ -225,9 +231,119 @@ sealed interface PendingAuthAction {
   }
 }
 
+private val WicketXOverlaySaver: Saver<WicketXOverlay?, Any> =
+  listSaver(
+    save = { overlay ->
+      when (overlay) {
+        null -> emptyList()
+        is WicketXOverlay.MatchCentre -> listOf("match_centre", overlay.matchId)
+        is WicketXOverlay.LocalScorer ->
+          listOf(
+            "local_scorer",
+            if (overlay.matchId == null) "0" else "1",
+            overlay.matchId.orEmpty(),
+            if (overlay.tournamentName == null) "0" else "1",
+            overlay.tournamentName.orEmpty(),
+          )
+        WicketXOverlay.SubscriptionPlans -> listOf("subscription_plans")
+        WicketXOverlay.Search -> listOf("search")
+        is WicketXOverlay.NewsReader -> listOf("news_reader", overlay.articleId)
+      }
+    },
+    restore = { saved ->
+      val values = saved.filterIsInstance<String>()
+      when (values.firstOrNull()) {
+        "match_centre" -> values.getOrNull(1)?.let { WicketXOverlay.MatchCentre(it) }
+        "local_scorer" -> {
+          val hasMatchId = values.getOrNull(1) == "1"
+          val matchId = if (hasMatchId) values.getOrNull(2) else null
+          val hasTournament = values.getOrNull(3) == "1"
+          val tournamentName = if (hasTournament) values.getOrNull(4) else null
+          WicketXOverlay.LocalScorer(matchId = matchId, tournamentName = tournamentName)
+        }
+        "subscription_plans" -> WicketXOverlay.SubscriptionPlans
+        "search" -> WicketXOverlay.Search
+        "news_reader" -> values.getOrNull(1)?.let { WicketXOverlay.NewsReader(it) }
+        else -> null
+      }
+    },
+  )
+
+private val PendingAuthActionSaver: Saver<PendingAuthAction?, Any> =
+  listSaver(
+    save = { action ->
+      when (action) {
+        null -> emptyList()
+        PendingAuthAction.CreateTournament -> listOf("create_tournament")
+        PendingAuthAction.CreateTeam -> listOf("create_team")
+        is PendingAuthAction.RegisterTeam -> listOf("register_team", action.tournamentId)
+        PendingAuthAction.ReportTournament -> listOf("report_tournament")
+        is PendingAuthAction.OpenLocalScorer ->
+          listOf(
+            "open_local_scorer",
+            if (action.matchId == null) "0" else "1",
+            action.matchId.orEmpty(),
+            if (action.tournamentName == null) "0" else "1",
+            action.tournamentName.orEmpty(),
+          )
+        is PendingAuthAction.DeleteLocalMatch -> listOf("delete_local_match", action.matchId)
+        PendingAuthAction.EditFavoriteTeams -> listOf("edit_favorite_teams")
+        is PendingAuthAction.ToggleFavoritePlayer -> listOf("toggle_favorite_player", action.playerName)
+        is PendingAuthAction.ToggleReminder -> listOf("toggle_reminder", action.matchId)
+        is PendingAuthAction.TogglePinMatch -> listOf("toggle_pin_match", action.matchId)
+        PendingAuthAction.OpenSubscriptionPlans -> listOf("open_subscription_plans")
+        PendingAuthAction.ClaimPlayerId -> listOf("claim_player_id")
+        PendingAuthAction.CreateTeammatePlayerId -> listOf("create_teammate_player_id")
+        is PendingAuthAction.UpdatePlayerRole -> listOf("update_player_role", action.uniqueId, action.role)
+        PendingAuthAction.EditAccountName -> listOf("edit_account_name")
+      }
+    },
+    restore = { saved ->
+      val values = saved.filterIsInstance<String>()
+      when (values.firstOrNull()) {
+        "create_tournament" -> PendingAuthAction.CreateTournament
+        "create_team" -> PendingAuthAction.CreateTeam
+        "register_team" -> values.getOrNull(1)?.let { PendingAuthAction.RegisterTeam(it) }
+        "report_tournament" -> PendingAuthAction.ReportTournament
+        "open_local_scorer" -> {
+          val matchId = if (values.getOrNull(1) == "1") values.getOrNull(2) else null
+          val tournamentName = if (values.getOrNull(3) == "1") values.getOrNull(4) else null
+          PendingAuthAction.OpenLocalScorer(matchId = matchId, tournamentName = tournamentName)
+        }
+        "delete_local_match" -> values.getOrNull(1)?.let { PendingAuthAction.DeleteLocalMatch(it) }
+        "edit_favorite_teams" -> PendingAuthAction.EditFavoriteTeams
+        "toggle_favorite_player" -> values.getOrNull(1)?.let { PendingAuthAction.ToggleFavoritePlayer(it) }
+        "toggle_reminder" -> values.getOrNull(1)?.let { PendingAuthAction.ToggleReminder(it) }
+        "toggle_pin_match" -> values.getOrNull(1)?.let { PendingAuthAction.TogglePinMatch(it) }
+        "open_subscription_plans" -> PendingAuthAction.OpenSubscriptionPlans
+        "claim_player_id" -> PendingAuthAction.ClaimPlayerId
+        "create_teammate_player_id" -> PendingAuthAction.CreateTeammatePlayerId
+        "update_player_role" -> {
+          val uniqueId = values.getOrNull(1)
+          val role = values.getOrNull(2)
+          if (uniqueId != null && role != null) PendingAuthAction.UpdatePlayerRole(uniqueId, role) else null
+        }
+        "edit_account_name" -> PendingAuthAction.EditAccountName
+        else -> null
+      }
+    },
+  )
+
 class MainActivity : ComponentActivity() {
+  private lateinit var launchSessionManager: AppLaunchSessionManager
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    launchSessionManager = AppLaunchSessionManager(applicationContext)
+    val disposition =
+      launchSessionManager.resolveLaunchDisposition(hasSavedInstanceState = savedInstanceState != null)
+    val isFreshLaunch = disposition == LaunchDisposition.FRESH_LAUNCH
+    if (isFreshLaunch) {
+      launchSessionManager.beginFreshLaunch()
+    } else if (savedInstanceState != null) {
+      launchSessionManager.restoreActiveSession()
+    }
+
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -235,9 +351,24 @@ class MainActivity : ComponentActivity() {
     val initialOpenMatchId = intent?.getStringExtra(LiveScorePinNotifier.EXTRA_OPEN_MATCH_ID)
     setContent {
       WicketXTheme {
-        WicketXRootApp(initialOpenMatchId = initialOpenMatchId)
+        WicketXRootApp(
+          initialOpenMatchId = initialOpenMatchId,
+          initialShowIntro = isFreshLaunch,
+          sessionStore = launchSessionManager,
+          onExplicitExit = {
+            launchSessionManager.clearSessionOnExit()
+            finish()
+          },
+        )
       }
     }
+  }
+
+  override fun onDestroy() {
+    if (isFinishing && !isChangingConfigurations && ::launchSessionManager.isInitialized) {
+      launchSessionManager.clearSessionOnExit()
+    }
+    super.onDestroy()
   }
 }
 
@@ -254,17 +385,29 @@ private fun authStateFlow() = remember {
 }
 
 @Composable
-fun WicketXRootApp(initialOpenMatchId: String? = null) {
+fun WicketXRootApp(
+  initialOpenMatchId: String? = null,
+  initialShowIntro: Boolean = true,
+  sessionStore: AppLaunchSessionStore? = null,
+  onExplicitExit: () -> Unit = {},
+) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val onboardingPrefs = remember(context) { OnboardingPreferences(context) }
+  val effectiveSessionStore = sessionStore ?: remember(context) { AppLaunchSessionManager(context) }
   val currentUser by authStateFlow().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
-  var showIntroFlow by rememberSaveable(OnboardingPreferences.KEY_ONBOARDING_COMPLETED) {
-    mutableStateOf(!onboardingPrefs.isOnboardingCompleted())
+  var showIntroFlow by rememberSaveable {
+    mutableStateOf(initialShowIntro)
   }
-  var pendingOpenMatchId by remember { mutableStateOf(initialOpenMatchId) }
+  LaunchedEffect(showIntroFlow) {
+    if (!showIntroFlow) {
+      effectiveSessionStore.markSessionStarted()
+    }
+  }
+
+  var pendingOpenMatchId by rememberSaveable { mutableStateOf(initialOpenMatchId) }
   val activity = context.findActivity() as? ComponentActivity
   DisposableEffect(activity) {
     val listener =
@@ -272,9 +415,6 @@ fun WicketXRootApp(initialOpenMatchId: String? = null) {
         val openId = newIntent.getStringExtra(LiveScorePinNotifier.EXTRA_OPEN_MATCH_ID)
         if (!openId.isNullOrBlank()) {
           pendingOpenMatchId = openId
-        }
-        if (!onboardingPrefs.isOnboardingCompleted()) {
-          showIntroFlow = true
         }
       }
     activity?.addOnNewIntentListener(listener)
@@ -289,6 +429,7 @@ fun WicketXRootApp(initialOpenMatchId: String? = null) {
       WelcomeAndOnboardingFlow(
         onComplete = {
           onboardingPrefs.markOnboardingCompleted()
+          effectiveSessionStore.markSessionStarted()
           showIntroFlow = false
         },
       )
@@ -298,6 +439,7 @@ fun WicketXRootApp(initialOpenMatchId: String? = null) {
         pendingOpenMatchId = pendingOpenMatchId,
         onConsumedOpenMatch = { pendingOpenMatchId = null },
         onReplayOnboarding = { showIntroFlow = true },
+        onExplicitExit = onExplicitExit,
         onSignOut = {
           LiveScorePinNotifier.cancelPinnedNotification(context)
           signOut(
@@ -316,6 +458,7 @@ private fun WicketXMainShell(
   pendingOpenMatchId: String?,
   onConsumedOpenMatch: () -> Unit,
   onReplayOnboarding: () -> Unit,
+  onExplicitExit: () -> Unit,
   onSignOut: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -328,12 +471,14 @@ private fun WicketXMainShell(
       factory = viewModelFactory {
         initializer {
           val app = checkNotNull(this[APPLICATION_KEY])
+          val savedStateHandle = createSavedStateHandle()
           val dbId = app.getString(R.string.firestore_database_id)
           val firestore = FirebaseFirestore.getInstance(dbId)
           WicketXViewModel(
             repository = WicketXRepository(firestore),
             currentUserId = currentUser?.uid,
             currentUser = currentUser,
+            savedStateHandle = savedStateHandle,
           )
         }
       },
@@ -349,22 +494,26 @@ private fun WicketXMainShell(
 
   var currentTab by rememberSaveable { mutableStateOf(WicketXTab.HOME) }
   var selectedSeriesId by rememberSaveable { mutableStateOf<String?>(null) }
-  var activeOverlay by remember { mutableStateOf<WicketXOverlay?>(null) }
-  var showTeamsEditor by remember { mutableStateOf(false) }
-  var showNotificationsDialog by remember { mutableStateOf(false) }
-  var activePlayerDialog by remember { mutableStateOf<PlayerProfile?>(null) }
+  var activeOverlay by rememberSaveable(stateSaver = WicketXOverlaySaver) { mutableStateOf(null) }
+  var showTeamsEditor by rememberSaveable { mutableStateOf(false) }
+  var showNotificationsDialog by rememberSaveable { mutableStateOf(false) }
+  var activePlayerDialogId by rememberSaveable { mutableStateOf<String?>(null) }
+  val activePlayerDialog =
+    remember(activePlayerDialogId) {
+      activePlayerDialogId?.let { id -> CricketCatalogData.trendingPlayers.firstOrNull { it.id == id } }
+    }
 
   // Guest-to-Auth action interception & intent preservation state
-  var promptAction by remember { mutableStateOf<PendingAuthAction?>(null) }
-  var authModalMode by remember { mutableStateOf<AuthModalMode?>(null) }
-  var pendingAuthAction by remember { mutableStateOf<PendingAuthAction?>(null) }
+  var promptAction by rememberSaveable(stateSaver = PendingAuthActionSaver) { mutableStateOf(null) }
+  var authModalMode by rememberSaveable { mutableStateOf<AuthModalMode?>(null) }
+  var pendingAuthAction by rememberSaveable(stateSaver = PendingAuthActionSaver) { mutableStateOf(null) }
 
-  var openCreateTournamentRequest by remember { mutableStateOf(false) }
-  var openCreateTeamRequest by remember { mutableStateOf(false) }
-  var pendingRegisterTournamentId by remember { mutableStateOf<String?>(null) }
-  var openClaimPlayerIdRequest by remember { mutableStateOf(false) }
-  var openCreateTeammateRequest by remember { mutableStateOf(false) }
-  var openEditNameRequest by remember { mutableStateOf(false) }
+  var openCreateTournamentRequest by rememberSaveable { mutableStateOf(false) }
+  var openCreateTeamRequest by rememberSaveable { mutableStateOf(false) }
+  var pendingRegisterTournamentId by rememberSaveable { mutableStateOf<String?>(null) }
+  var openClaimPlayerIdRequest by rememberSaveable { mutableStateOf(false) }
+  var openCreateTeammateRequest by rememberSaveable { mutableStateOf(false) }
+  var openEditNameRequest by rememberSaveable { mutableStateOf(false) }
 
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -672,7 +821,7 @@ private fun WicketXMainShell(
           hasPremiumComparison = dashboard.hasFeature(EntitlementFeature.DEEP_PLAYER_COMPARISON),
           onToggleFollow = { requireAuth(PendingAuthAction.ToggleFavoritePlayer(inspectedPlayer.name)) },
           onOpenUpgrade = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
-          onDismiss = { activePlayerDialog = null },
+          onDismiss = { activePlayerDialogId = null },
         )
       }
 
@@ -761,7 +910,7 @@ private fun WicketXMainShell(
                     currentTab = WicketXTab.SERIES
                     activeOverlay = null
                   },
-                  onOpenPlayer = { p -> activePlayerDialog = p },
+                  onOpenPlayer = { p -> activePlayerDialogId = p.id },
                   onOpenArticle = { a -> activeOverlay = WicketXOverlay.NewsReader(a.id) },
                   onBack = { activeOverlay = null },
                 )
@@ -780,6 +929,13 @@ private fun WicketXMainShell(
           }
         }
       } else {
+        BackHandler {
+          if (currentTab != WicketXTab.HOME) {
+            currentTab = WicketXTab.HOME
+          } else {
+            onExplicitExit()
+          }
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
           val useNavigationRail = maxWidth >= 600.dp
 
@@ -925,7 +1081,7 @@ private fun WicketXMainShell(
                           selectedSeriesId = seriesId
                           currentTab = WicketXTab.SERIES
                         },
-                        onOpenPlayer = { player -> activePlayerDialog = player },
+                        onOpenPlayer = { player -> activePlayerDialogId = player.id },
                         onOpenNewsArticle = { article: NewsArticle ->
                           activeOverlay = WicketXOverlay.NewsReader(article.id)
                         },

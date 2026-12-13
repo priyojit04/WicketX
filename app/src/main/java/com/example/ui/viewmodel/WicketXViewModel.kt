@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccessRole
@@ -131,15 +132,23 @@ class WicketXViewModel(
   private val repository: WicketXRepository,
   private val currentUserId: String?,
   private val currentUser: FirebaseUser?,
+  private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
-  private val _selectedTeamFilter = MutableStateFlow("All")
+  private val _selectedTeamFilter =
+    MutableStateFlow(savedStateHandle.get<String>(KEY_TEAM_FILTER) ?: "All")
   val selectedTeamFilter: StateFlow<String> = _selectedTeamFilter.asStateFlow()
 
-  private val _selectedLiveCategory = MutableStateFlow(MatchCategory.ALL)
+  private val _selectedLiveCategory =
+    MutableStateFlow(
+      savedStateHandle.get<String>(KEY_LIVE_CATEGORY)
+        ?.let { stored -> MatchCategory.entries.firstOrNull { it.name == stored } }
+        ?: MatchCategory.ALL
+    )
   val selectedLiveCategory: StateFlow<MatchCategory> = _selectedLiveCategory.asStateFlow()
 
-  private val _searchQuery = MutableStateFlow("")
+  private val _searchQuery =
+    MutableStateFlow(savedStateHandle.get<String>(KEY_SEARCH_QUERY) ?: "")
   val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
   private val _actionMessage = MutableStateFlow<String?>(null)
@@ -303,14 +312,17 @@ class WicketXViewModel(
 
   fun setTeamFilter(team: String) {
     _selectedTeamFilter.value = team
+    savedStateHandle[KEY_TEAM_FILTER] = team
   }
 
   fun setLiveCategory(category: MatchCategory) {
     _selectedLiveCategory.value = category
+    savedStateHandle[KEY_LIVE_CATEGORY] = category.name
   }
 
   fun setSearchQuery(query: String) {
     _searchQuery.value = query
+    savedStateHandle[KEY_SEARCH_QUERY] = query
   }
 
   fun clearMessage() {
@@ -924,5 +936,11 @@ class WicketXViewModel(
     viewModelScope.launch {
       repository.deleteLocalMatch(matchId)
     }
+  }
+
+  companion object {
+    private const val KEY_TEAM_FILTER = "wicketx_team_filter"
+    private const val KEY_LIVE_CATEGORY = "wicketx_live_category"
+    private const val KEY_SEARCH_QUERY = "wicketx_search_query"
   }
 }

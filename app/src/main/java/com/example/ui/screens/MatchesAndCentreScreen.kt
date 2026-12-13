@@ -605,7 +605,7 @@ fun MatchCentreScreen(
   BackHandler(onBack = onBack)
 
   val colors = WicketXThemeTokens.colors
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by rememberSaveable { mutableIntStateOf(0) }
   val tabs = listOf("Scorecard", "Commentary", "Pro Analytics", "H2H")
 
   val hasPro = dashboard.hasFeature(EntitlementFeature.WAGON_WHEEL)

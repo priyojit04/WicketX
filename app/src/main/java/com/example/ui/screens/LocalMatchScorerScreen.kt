@@ -45,10 +45,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,12 +101,22 @@ fun LocalMatchScorerScreen(
   BackHandler(onBack = onBack)
 
   val colors = WicketXThemeTokens.colors
-  var selectedMatchId by remember(initialMatchId, localMatches) {
-    mutableStateOf(initialMatchId ?: localMatches.firstOrNull()?.id)
+  var selectedMatchId by rememberSaveable(initialMatchId) {
+    mutableStateOf(initialMatchId)
+  }
+  LaunchedEffect(localMatches) {
+    if (selectedMatchId == null && localMatches.isNotEmpty()) {
+      selectedMatchId = localMatches.first().id
+    }
   }
   val activeRecord = localMatches.firstOrNull { it.id == selectedMatchId } ?: localMatches.firstOrNull()
-  var showCreateForm by remember(activeRecord, initialTournamentName) {
-    mutableStateOf(initialTournamentName != null || activeRecord == null)
+  var showCreateForm by rememberSaveable(initialTournamentName) {
+    mutableStateOf(initialTournamentName != null)
+  }
+  LaunchedEffect(activeRecord, initialTournamentName) {
+    if (activeRecord == null && initialTournamentName == null) {
+      showCreateForm = true
+    }
   }
 
   var tournamentInput by remember(initialTournamentName) {
