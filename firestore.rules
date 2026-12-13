@@ -58,6 +58,24 @@ service cloud.firestore {
              data.customAlertMilestones is bool &&
              data.customAlertPowerplay is bool &&
              (!('pinnedMatchId' in data) || (data.pinnedMatchId is string && data.pinnedMatchId.size() <= 128)) &&
+             (!('playerUniqueId' in data) || data.playerUniqueId == '' || (isValidId(data.playerUniqueId) && data.playerUniqueId.size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidPlayerProfile(data) {
+      return isValidId(data.playerUniqueId) && data.playerUniqueId.size() <= 32 &&
+             data.ownerUserId is string && data.ownerUserId.size() >= 1 && data.ownerUserId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 40 &&
+             data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 50000 &&
+             data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 2000000 &&
+             data.totalBalls is int && data.totalBalls >= 0 && data.totalBalls <= 2000000 &&
+             data.fours is int && data.fours >= 0 && data.fours <= 500000 &&
+             data.sixes is int && data.sixes >= 0 && data.sixes <= 500000 &&
+             data.wickets is int && data.wickets >= 0 && data.wickets <= 100000 &&
+             data.highScore is int && data.highScore >= 0 && data.highScore <= 1000 &&
+             data.lastTournamentName is string && data.lastTournamentName.size() <= 100 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -105,6 +123,7 @@ service cloud.firestore {
     function isValidLocalMatch(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.matchTitle is string && data.matchTitle.size() >= 1 && data.matchTitle.size() <= 100 &&
+             (!('tournamentName' in data) || (data.tournamentName is string && data.tournamentName.size() <= 80)) &&
              data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 80 &&
              data.totalOvers is int && data.totalOvers >= 1 && data.totalOvers <= 50 &&
              data.teamAName is string && data.teamAName.size() >= 1 && data.teamAName.size() <= 40 &&
@@ -119,6 +138,8 @@ service cloud.firestore {
              data.teamBBalls is int && data.teamBBalls >= 0 && data.teamBBalls <= 300 &&
              data.recentBalls is list && data.recentBalls.size() <= 18 &&
              (data.recentBalls.size() == 0 || data.recentBalls[0] is string) &&
+             (!('rosterPlayers' in data) || (data.rosterPlayers is list && data.rosterPlayers.size() <= 22 && (data.rosterPlayers.size() == 0 || data.rosterPlayers[0] is map))) &&
+             (!('statsSynced' in data) || data.statsSynced is bool) &&
              data.status in ['live', 'completed'] &&
              data.resultText is string && data.resultText.size() <= 140 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -130,6 +151,44 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    match /players/{playerUniqueId} {
+      allow get: if isValidId(playerUniqueId) && isSignedIn();
+      allow list: if isSignedIn() && (existing().ownerUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(playerUniqueId) &&
+                       isSignedIn() &&
+                       incoming().playerUniqueId == playerUniqueId &&
+                       incoming().ownerUserId == request.auth.uid &&
+                       incoming().keys().hasAll(['playerUniqueId', 'ownerUserId', 'displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'lastTournamentName', 'createdAt']) &&
+                       incoming().keys().hasOnly(['playerUniqueId', 'ownerUserId', 'displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'lastTournamentName', 'createdAt', 'updatedAt']) &&
+                       isValidPlayerProfile(incoming());
+      allow update: if isValidId(playerUniqueId) &&
+                       isSignedIn() &&
+                       incoming().playerUniqueId == existing().playerUniqueId &&
+                       incoming().ownerUserId == existing().ownerUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPlayerProfile(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().ownerUserId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'lastTournamentName', 'updatedAt'])
+                         ) ||
+                         (
+                           incoming().displayName == existing().displayName &&
+                           incoming().roleLabel == existing().roleLabel &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'lastTournamentName', 'updatedAt']) &&
+                           incoming().matchesPlayed >= existing().matchesPlayed &&
+                           incoming().totalRuns >= existing().totalRuns &&
+                           incoming().totalBalls >= existing().totalBalls &&
+                           incoming().fours >= existing().fours &&
+                           incoming().sixes >= existing().sixes &&
+                           incoming().wickets >= existing().wickets &&
+                           incoming().highScore >= existing().highScore
+                         )
+                       );
+      allow delete: if isValidId(playerUniqueId) && isAdmin();
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -138,7 +197,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().role == 'user' &&
                        incoming().keys().hasAll(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) &&
                        (isOwner(userId) || isAdmin()) &&
@@ -149,7 +208,8 @@ service cloud.firestore {
                          isAdmin() ||
                          (
                            incoming().role == existing().role &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'updatedAt'])
+                           (!('playerUniqueId' in existing()) || existing().playerUniqueId == '' || incoming().playerUniqueId == existing().playerUniqueId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'updatedAt'])
                          )
                        );
       allow delete: if isValidId(userId) && isAdmin();
@@ -223,7 +283,7 @@ service cloud.firestore {
                          (isOwner(userId) || isAdmin()) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll(['userId', 'matchTitle', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'status', 'resultText', 'createdAt']) &&
-                         incoming().keys().hasOnly(['userId', 'matchTitle', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'status', 'resultText', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'matchTitle', 'tournamentName', 'venue', 'totalOvers', 'teamAName', 'teamBName', 'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets', 'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls', 'recentBalls', 'rosterPlayers', 'statsSynced', 'status', 'resultText', 'createdAt', 'updatedAt']) &&
                          isValidLocalMatch(incoming());
         allow update: if isValidId(userId) &&
                          isValidId(matchId) &&
@@ -238,7 +298,7 @@ service cloud.firestore {
                              incoming().diff(existing()).affectedKeys().hasOnly([
                                'battingTeamIndex', 'inningsNumber', 'teamARuns', 'teamAWickets',
                                'teamABalls', 'teamBRuns', 'teamBWickets', 'teamBBalls',
-                               'recentBalls', 'status', 'resultText', 'updatedAt'
+                               'recentBalls', 'rosterPlayers', 'statsSynced', 'status', 'resultText', 'updatedAt'
                              ])
                            )
                          );

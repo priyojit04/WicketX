@@ -17,6 +17,7 @@
         "customAlertMilestones": { "type": "boolean" },
         "customAlertPowerplay": { "type": "boolean" },
         "pinnedMatchId": { "type": "string" },
+        "playerUniqueId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
       },
@@ -32,6 +33,42 @@
         "customAlertWickets",
         "customAlertMilestones",
         "customAlertPowerplay",
+        "createdAt"
+      ]
+    },
+    "PlayerProfileRecord": {
+      "title": "PlayerProfileRecord",
+      "description": "Publicly lookup-by-ID WicketX player profile that stores cumulative career and tournament batting/bowling stats only for players linked via Player Unique ID.",
+      "type": "object",
+      "properties": {
+        "playerUniqueId": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "roleLabel": { "type": "string" },
+        "matchesPlayed": { "type": "integer" },
+        "totalRuns": { "type": "integer" },
+        "totalBalls": { "type": "integer" },
+        "fours": { "type": "integer" },
+        "sixes": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "highScore": { "type": "integer" },
+        "lastTournamentName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "playerUniqueId",
+        "ownerUserId",
+        "displayName",
+        "roleLabel",
+        "matchesPlayed",
+        "totalRuns",
+        "totalBalls",
+        "fours",
+        "sixes",
+        "wickets",
+        "highScore",
+        "lastTournamentName",
         "createdAt"
       ]
     },
@@ -123,11 +160,12 @@
     },
     "LocalMatchRecord": {
       "title": "LocalMatchRecord",
-      "description": "User-scored local club match record created from the interactive Score Match tool.",
+      "description": "User-scored tournament or club match record created from the interactive Score Match tool, supporting Player Unique ID linking and ephemeral Guest players.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "matchTitle": { "type": "string" },
+        "tournamentName": { "type": "string" },
         "venue": { "type": "string" },
         "totalOvers": { "type": "integer" },
         "teamAName": { "type": "string" },
@@ -141,6 +179,8 @@
         "teamBWickets": { "type": "integer" },
         "teamBBalls": { "type": "integer" },
         "recentBalls": { "type": "array" },
+        "rosterPlayers": { "type": "array" },
+        "statsSynced": { "type": "boolean" },
         "status": { "type": "string", "enum": ["live", "completed"] },
         "resultText": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
@@ -173,6 +213,10 @@
       "schema": { "$ref": "#/entities/UserAccount" },
       "description": "Per-user WicketX account profile and preferences."
     },
+    "/players/{playerUniqueId}": {
+      "schema": { "$ref": "#/entities/PlayerProfileRecord" },
+      "description": "Player Unique ID profiles for lookup and persistent tournament statistics."
+    },
     "/users/{userId}/subscriptions/{subscriptionId}": {
       "schema": { "$ref": "#/entities/UserSubscription" },
       "description": "Per-user subscription records."
@@ -187,7 +231,7 @@
     },
     "/users/{userId}/local_matches/{matchId}": {
       "schema": { "$ref": "#/entities/LocalMatchRecord" },
-      "description": "Per-user interactive club cricket match scoring records."
+      "description": "Per-user interactive club and tournament cricket match scoring records."
     }
   }
 }

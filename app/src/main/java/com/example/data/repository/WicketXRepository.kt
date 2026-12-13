@@ -2,7 +2,10 @@ package com.example.data.repository
 
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
+import com.example.data.model.MatchPlayerSlot
 import com.example.data.model.PaymentTransaction
+import com.example.data.model.PlayerIdCodec
+import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.SubscriptionBadge
 import com.example.data.model.SubscriptionCatalog
 import com.example.data.model.SubscriptionHistoryEntry
@@ -21,6 +24,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
@@ -98,6 +102,31 @@ class WicketXRepository(
       }
   }
 
+  fun observePlayerProfile(playerUniqueId: String): Flow<PlayerProfileRecord?> {
+    val normalized = PlayerIdCodec.normalize(playerUniqueId)
+    if (!PlayerIdCodec.isValid(normalized)) return flowOf(null)
+    val docRef = db.collection("players").document(normalized)
+    return docRef.snapshots()
+      .map { snap -> snap.toObject(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+      .catch { error ->
+        logSnapshotError(error, OperationType.GET, docRef.path, auth.currentUser?.uid ?: "")
+        throw error
+      }
+  }
+
+  fun observeOwnedPlayerProfiles(uid: String): Flow<List<PlayerProfileRecord>> {
+    val queryRef = db.collection("players").whereEqualTo("ownerUserId", uid)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .sortedByDescending { it.matchesPlayed }
+      }
+      .catch { error ->
+        logSnapshotError(error, OperationType.LIST, "players", uid)
+        throw error
+      }
+  }
+
   private fun logSnapshotError(error: Throwable, op: OperationType, path: String, uid: String) {
     val firestoreError =
       generateSequence(error) { it.cause }
@@ -110,38 +139,187 @@ class WicketXRepository(
     }
   }
 
+  private suspend fun resolveAvailablePlayerUniqueId(uid: String): String {
+    val candidate = PlayerIdCodec.deterministicIdForUid(uid)
+    val snap = db.collection("players").document(candidate).get().await()
+    if (!snap.exists() || snap.getString("ownerUserId") == uid) {
+      return candidate
+    }
+    return PlayerIdCodec.generateRandomId()
+  }
+
   suspend fun ensureUserInitialized(user: FirebaseUser): Result<Unit> {
     val docPath = "users/${user.uid}"
     return try {
       val docRef = db.collection("users").document(user.uid)
       val existing = docRef.get().await()
-      if (!existing.exists()) {
-        val safeName = (user.displayName?.takeIf { it.isNotBlank() } ?: "Cricket Fan").take(120)
-        val safeEmail = (user.email ?: "").take(255)
-        val payload =
+      val safeName = (user.displayName?.takeIf { it.isNotBlank() } ?: "Cricket Fan").take(80)
+      val safeEmail = (user.email ?: "").take(255)
+
+      val resolvedPlayerId =
+        if (!existing.exists()) {
+          val newPlayerId = resolveAvailablePlayerUniqueId(user.uid)
+          val payload =
+            mapOf(
+              "userId" to user.uid,
+              "email" to safeEmail,
+              "fullName" to safeName,
+              "role" to "user",
+              "activePlanId" to SubscriptionPlanId.FREE.wireId,
+              "favoriteTeams" to listOf("India", "RCB", "Australia"),
+              "favoritePlayers" to listOf("Virat Kohli", "J. Bumrah"),
+              "reminderMatchIds" to emptyList<String>(),
+              "customAlertWickets" to true,
+              "customAlertMilestones" to false,
+              "customAlertPowerplay" to false,
+              "pinnedMatchId" to "",
+              "playerUniqueId" to newPlayerId,
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          docRef.set(payload).await()
+          newPlayerId
+        } else {
+          val existingPlayerId = existing.getString("playerUniqueId")?.trim().orEmpty()
+          if (PlayerIdCodec.isValid(existingPlayerId)) {
+            PlayerIdCodec.normalize(existingPlayerId)
+          } else {
+            val assignedId = resolveAvailablePlayerUniqueId(user.uid)
+            docRef.update(
+              mapOf(
+                "playerUniqueId" to assignedId,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
+            ).await()
+            assignedId
+          }
+        }
+
+      val playerDocRef = db.collection("players").document(resolvedPlayerId)
+      val playerSnap = playerDocRef.get().await()
+      if (!playerSnap.exists()) {
+        val accountName =
+          existing.getString("fullName")?.takeIf { it.isNotBlank() }?.take(80) ?: safeName
+        playerDocRef.set(
           mapOf(
-            "userId" to user.uid,
-            "email" to safeEmail,
-            "fullName" to safeName,
-            "role" to "user",
-            "activePlanId" to SubscriptionPlanId.FREE.wireId,
-            "favoriteTeams" to listOf("India", "RCB", "Australia"),
-            "favoritePlayers" to listOf("Virat Kohli", "J. Bumrah"),
-            "reminderMatchIds" to emptyList<String>(),
-            "customAlertWickets" to true,
-            "customAlertMilestones" to false,
-            "customAlertPowerplay" to false,
-            "pinnedMatchId" to "",
+            "playerUniqueId" to resolvedPlayerId,
+            "ownerUserId" to user.uid,
+            "displayName" to accountName,
+            "roleLabel" to "All-Rounder",
+            "matchesPlayed" to 0L,
+            "totalRuns" to 0L,
+            "totalBalls" to 0L,
+            "fours" to 0L,
+            "sixes" to 0L,
+            "wickets" to 0L,
+            "highScore" to 0L,
+            "lastTournamentName" to "",
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
-        docRef.set(payload).await()
+        ).await()
       }
+
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun lookupPlayerByUniqueId(rawId: String): Result<PlayerProfileRecord?> {
+    val normalized = PlayerIdCodec.normalize(rawId)
+    if (!PlayerIdCodec.isValid(normalized)) {
+      return Result.failure(IllegalArgumentException("Enter a valid Player Unique ID (e.g. WX-A1B2C3)."))
+    }
+    val path = "players/$normalized"
+    return try {
+      requireUserId()
+      val snap = db.collection("players").document(normalized).get().await()
+      val profile =
+        if (snap.exists()) {
+          snap.toObject(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } else {
+          null
+        }
+      Result.success(profile)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.GET, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun createAdditionalPlayerProfile(
+    displayName: String,
+    roleLabel: String,
+  ): Result<PlayerProfileRecord> {
+    var path = "players/new"
+    return try {
+      val uid = requireUserId()
+      val cleanName = displayName.trim().take(80)
+      require(cleanName.isNotEmpty()) { "Player name is required." }
+      val cleanRole = roleLabel.trim().ifEmpty { "All-Rounder" }.take(40)
+      val newId = PlayerIdCodec.generateRandomId()
+      val docRef = db.collection("players").document(newId)
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "playerUniqueId" to newId,
+          "ownerUserId" to uid,
+          "displayName" to cleanName,
+          "roleLabel" to cleanRole,
+          "matchesPlayed" to 0L,
+          "totalRuns" to 0L,
+          "totalBalls" to 0L,
+          "fours" to 0L,
+          "sixes" to 0L,
+          "wickets" to 0L,
+          "highScore" to 0L,
+          "lastTournamentName" to "",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(
+        PlayerProfileRecord(
+          id = newId,
+          playerUniqueId = newId,
+          ownerUserId = uid,
+          displayName = cleanName,
+          roleLabel = cleanRole,
+        )
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updatePlayerRole(playerUniqueId: String, roleLabel: String): Result<Unit> {
+    val normalized = PlayerIdCodec.normalize(playerUniqueId)
+    val path = "players/$normalized"
+    return try {
+      requireUserId()
+      require(PlayerIdCodec.isValid(normalized)) { "Invalid Player Unique ID." }
+      db.collection("players").document(normalized)
+        .update(
+          mapOf(
+            "roleLabel" to roleLabel.trim().ifEmpty { "All-Rounder" }.take(40),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
       Result.failure(e)
     }
   }
@@ -585,20 +763,24 @@ class WicketXRepository(
 
   suspend fun createLocalMatch(
     matchTitle: String,
+    tournamentName: String,
     venue: String,
     totalOvers: Int,
     teamAName: String,
     teamBName: String,
+    rosterPlayers: List<MatchPlayerSlot>,
   ): Result<String> {
     var path = "users/unknown/local_matches"
     return try {
       val uid = requireUserId()
       val docRef = db.collection("users").document(uid).collection("local_matches").document()
       path = docRef.path
+      val boundedRoster = rosterPlayers.take(22).map { it.toFirestoreMap() }
       val payload =
         mapOf(
           "userId" to uid,
           "matchTitle" to matchTitle.trim().take(100),
+          "tournamentName" to tournamentName.trim().take(80),
           "venue" to venue.trim().take(80),
           "totalOvers" to totalOvers.coerceIn(1, 50).toLong(),
           "teamAName" to teamAName.trim().take(40),
@@ -612,6 +794,8 @@ class WicketXRepository(
           "teamBWickets" to 0L,
           "teamBBalls" to 0L,
           "recentBalls" to emptyList<String>(),
+          "rosterPlayers" to boundedRoster,
+          "statsSynced" to false,
           "status" to "live",
           "resultText" to "1st innings in progress",
           "createdAt" to FieldValue.serverTimestamp(),
@@ -645,12 +829,85 @@ class WicketXRepository(
           "teamBWickets" to record.teamBWickets,
           "teamBBalls" to record.teamBBalls,
           "recentBalls" to record.recentBalls.takeLast(18),
+          "rosterPlayers" to record.rosterPlayers.take(22).map { it.toFirestoreMap() },
+          "statsSynced" to record.statsSynced,
           "status" to record.status,
           "resultText" to record.resultText.take(140),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
       ).await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * Syncs tournament/match statistics ONLY to Player Profiles whose slots are linked with a
+   * verified Player Unique ID. Guest players added without a Unique ID are intentionally excluded
+   * so their data is never added or saved to any persistent player profile.
+   */
+  suspend fun syncMatchPlayerStatsToProfiles(
+    tournamentName: String,
+    matchTitle: String,
+    rosterPlayers: List<MatchPlayerSlot>,
+  ): Result<Int> {
+    var path = "players/sync"
+    return try {
+      requireUserId()
+      val linkedSlots = PlayerIdCodec.filterPersistableSlots(rosterPlayers)
+      if (linkedSlots.isEmpty()) {
+        return Result.success(0)
+      }
+      val resolvedTournament = tournamentName.trim().ifEmpty { matchTitle.trim() }.take(100)
+      val groupedById = linkedSlots.groupBy { PlayerIdCodec.normalize(it.playerUniqueId) }
+      var updatedCount = 0
+
+      for ((playerUniqueId, slots) in groupedById) {
+        val totalAddRuns = slots.sumOf { it.runs.coerceAtLeast(0L) }
+        val totalAddBalls = slots.sumOf { it.balls.coerceAtLeast(0L) }
+        val totalAddFours = slots.sumOf { it.fours.coerceAtLeast(0L) }
+        val totalAddSixes = slots.sumOf { it.sixes.coerceAtLeast(0L) }
+        val totalAddWickets = slots.sumOf { it.wickets.coerceAtLeast(0L) }
+        val matchBest = slots.maxOfOrNull { it.runs.coerceAtLeast(0L) } ?: 0L
+
+        val playerRef = db.collection("players").document(playerUniqueId)
+        path = playerRef.path
+        val wasUpdated =
+          db.runTransaction { tx ->
+            val snap = tx.get(playerRef)
+            if (!snap.exists()) return@runTransaction false
+            val curMatches = (snap.getLong("matchesPlayed") ?: 0L).coerceAtLeast(0L)
+            val curRuns = (snap.getLong("totalRuns") ?: 0L).coerceAtLeast(0L)
+            val curBalls = (snap.getLong("totalBalls") ?: 0L).coerceAtLeast(0L)
+            val curFours = (snap.getLong("fours") ?: 0L).coerceAtLeast(0L)
+            val curSixes = (snap.getLong("sixes") ?: 0L).coerceAtLeast(0L)
+            val curWickets = (snap.getLong("wickets") ?: 0L).coerceAtLeast(0L)
+            val curHigh = (snap.getLong("highScore") ?: 0L).coerceAtLeast(0L)
+
+            tx.update(
+              playerRef,
+              mapOf(
+                "matchesPlayed" to (curMatches + 1L),
+                "totalRuns" to (curRuns + totalAddRuns),
+                "totalBalls" to (curBalls + totalAddBalls),
+                "fours" to (curFours + totalAddFours),
+                "sixes" to (curSixes + totalAddSixes),
+                "wickets" to (curWickets + totalAddWickets),
+                "highScore" to maxOf(curHigh, matchBest),
+                "lastTournamentName" to resolvedTournament,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
+            )
+            true
+          }.await()
+        if (wasUpdated) updatedCount++
+      }
+
+      Result.success(updatedCount)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {

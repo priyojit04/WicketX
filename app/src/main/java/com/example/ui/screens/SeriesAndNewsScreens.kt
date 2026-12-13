@@ -16,11 +16,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SportsCricket
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,8 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.NewsArticle
 import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.TeamCrestBadge
@@ -41,7 +50,10 @@ import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
 
 @Composable
-fun SeriesTabScreen(initialSeriesId: String?) {
+fun SeriesTabScreen(
+  initialSeriesId: String?,
+  onPlayTournamentMatch: (tournamentName: String) -> Unit = {},
+) {
   val colors = WicketXThemeTokens.colors
   var selectedId by remember(initialSeriesId) {
     mutableStateOf(initialSeriesId ?: CricketCatalogData.seriesList.first().id)
@@ -138,6 +150,20 @@ fun SeriesTabScreen(initialSeriesId: String?) {
               style = MaterialTheme.typography.labelLarge,
               color = colors.neonGreen,
             )
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+              onClick = { onPlayTournamentMatch(activeSeries.name) },
+              colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("series_play_tournament_button"),
+            ) {
+              Icon(Icons.Filled.SportsCricket, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = stringResource(id = R.string.play_tournament_match),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
         }
       }

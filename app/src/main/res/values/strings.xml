@@ -61,4 +61,10 @@
     <string name="recent_label">Recent:</string>
     <string name="no_live_matches_category">No live matches in %1$s right now.</string>
     <string name="show_all_live">Show all live</string>
+    <string name="player_unique_id_title">Player Unique ID</string>
+    <string name="player_id_sync_hint">Share this ID in any tournament match so your runs, balls, boundaries, and wickets auto-save to your profile.</string>
+    <string name="copy_player_id">Copy ID</string>
+    <string name="lookup_player_id_title">Lookup Player by Unique ID</string>
+    <string name="play_tournament_match">Play Tournament Match</string>
+    <string name="guest_no_save_notice">Players added without a Unique ID play as Guests — their stats are NOT saved.</string>
 </resources>

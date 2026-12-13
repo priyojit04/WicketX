@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchCategory
+import com.example.data.model.MatchPlayerSlot
 import com.example.data.model.PaymentTransaction
+import com.example.data.model.PlayerIdCodec
+import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.SubscriptionHistoryEntry
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.model.SubscriptionStatusSummary
@@ -15,12 +18,15 @@ import com.example.data.repository.WicketXRepository
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -33,6 +39,8 @@ sealed interface UiState<out T> {
 
 data class WicketXUserDashboard(
   val account: UserAccount,
+  val playerProfile: PlayerProfileRecord? = null,
+  val managedPlayerProfiles: List<PlayerProfileRecord> = emptyList(),
   val subscriptions: List<UserSubscription>,
   val transactions: List<PaymentTransaction>,
   val history: List<SubscriptionHistoryEntry>,
@@ -96,14 +104,29 @@ class WicketXViewModel(
     }
   }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val accountAndProfileFlow =
+    repository.observeUserAccount(currentUserId).flatMapLatest { account ->
+      val uniqueId = account?.playerUniqueId.orEmpty()
+      repository.observePlayerProfile(uniqueId).map { profile -> account to profile }
+    }
+
+  private val matchesAndManagedProfilesFlow =
+    combine(
+      repository.observeLocalMatches(currentUserId),
+      repository.observeOwnedPlayerProfiles(currentUserId),
+    ) { localMatches, ownedProfiles -> localMatches to ownedProfiles }
+
   val dashboardState: StateFlow<UiState<WicketXUserDashboard>> =
     combine(
-      repository.observeUserAccount(currentUserId),
+      accountAndProfileFlow,
       repository.observeSubscriptions(currentUserId),
       repository.observeTransactions(currentUserId),
       repository.observeHistory(currentUserId),
-      repository.observeLocalMatches(currentUserId),
-    ) { account, subs, txs, hist, localMatches ->
+      matchesAndManagedProfilesFlow,
+    ) { accountPair, subs, txs, hist, matchesPair ->
+      val (account, playerProfile) = accountPair
+      val (localMatches, ownedProfiles) = matchesPair
       val resolvedAccount =
         account ?: UserAccount(
           userId = currentUserId,
@@ -115,6 +138,8 @@ class WicketXViewModel(
         UiState.Success(
           WicketXUserDashboard(
             account = resolvedAccount,
+            playerProfile = playerProfile,
+            managedPlayerProfiles = ownedProfiles,
             subscriptions = subs,
             transactions = txs,
             history = hist,
@@ -321,21 +346,78 @@ class WicketXViewModel(
     }
   }
 
+  fun lookupPlayerByUniqueId(
+    rawId: String,
+    onResult: (Result<PlayerProfileRecord?>) -> Unit,
+  ) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.lookupPlayerByUniqueId(rawId)
+      _isActionBusy.value = false
+      onResult(res)
+    }
+  }
+
+  fun createTeammatePlayerId(
+    displayName: String,
+    roleLabel: String,
+    onCreated: (PlayerProfileRecord) -> Unit = {},
+  ) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.createAdditionalPlayerProfile(displayName, roleLabel)
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = { profile ->
+          _actionMessage.value = "Created Player ID ${profile.playerUniqueId} for ${profile.displayName}"
+          onCreated(profile)
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not create Player Unique ID"
+        },
+      )
+    }
+  }
+
+  fun updateOwnPlayerRole(playerUniqueId: String, roleLabel: String) {
+    viewModelScope.launch {
+      val res = repository.updatePlayerRole(playerUniqueId, roleLabel)
+      _actionMessage.value =
+        if (res.isSuccess) "Player role updated to $roleLabel"
+        else res.exceptionOrNull()?.localizedMessage ?: "Could not update player role"
+    }
+  }
+
   fun createLocalClubMatch(
     title: String = "Metro Titans vs Strikers",
+    tournamentName: String = "WicketX Club Cup",
     venue: String = "Oval Ground 2",
     overs: Int = 20,
     teamA: String = "Metro Titans",
     teamB: String = "Strikers",
+    rosterPlayers: List<MatchPlayerSlot> = emptyList(),
     onCreated: (String) -> Unit = {},
   ) {
     viewModelScope.launch {
       _isActionBusy.value = true
-      val res = repository.createLocalMatch(title, venue, overs, teamA, teamB)
+      val res =
+        repository.createLocalMatch(
+          matchTitle = title,
+          tournamentName = tournamentName,
+          venue = venue,
+          totalOvers = overs,
+          teamAName = teamA,
+          teamBName = teamB,
+          rosterPlayers = rosterPlayers,
+        )
       _isActionBusy.value = false
       res.fold(
         onSuccess = { id ->
-          _actionMessage.value = "Match scoring started"
+          val linked = rosterPlayers.count { PlayerIdCodec.isLinkedSlot(it) }
+          val guests = rosterPlayers.count { !PlayerIdCodec.isLinkedSlot(it) }
+          _actionMessage.value =
+            if (rosterPlayers.isEmpty()) "Match scoring started"
+            else "Match started · $linked ID-linked (stats saved), $guests Guest (not saved)"
           onCreated(id)
         },
         onFailure = { e ->
@@ -345,7 +427,48 @@ class WicketXViewModel(
     }
   }
 
-  fun recordLocalBall(record: LocalMatchRecord, ballToken: String) {
+  fun addPlayerSlotToMatch(record: LocalMatchRecord, newSlot: MatchPlayerSlot) {
+    if (record.status == "completed") return
+    val duplicateId =
+      newSlot.linkedById &&
+        record.rosterPlayers.any {
+          it.linkedById &&
+            PlayerIdCodec.normalize(it.playerUniqueId) == PlayerIdCodec.normalize(newSlot.playerUniqueId)
+        }
+    if (duplicateId) {
+      _actionMessage.value = "Player ${newSlot.playerUniqueId} is already in this match"
+      return
+    }
+    val updated = record.copy(rosterPlayers = (record.rosterPlayers + newSlot).take(22))
+    viewModelScope.launch {
+      val res = repository.updateLocalMatch(updated)
+      if (res.isSuccess) {
+        _actionMessage.value =
+          if (PlayerIdCodec.isLinkedSlot(newSlot)) {
+            "Added ${newSlot.playerName} (${newSlot.playerUniqueId}) · Stats will save to profile"
+          } else {
+            "Added ${newSlot.playerName} as Guest (No ID · Stats will NOT be saved)"
+          }
+      } else {
+        _actionMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Failed to add player"
+      }
+    }
+  }
+
+  fun removePlayerSlotFromMatch(record: LocalMatchRecord, slotId: String) {
+    if (record.status == "completed") return
+    val updated = record.copy(rosterPlayers = record.rosterPlayers.filterNot { it.slotId == slotId })
+    viewModelScope.launch {
+      repository.updateLocalMatch(updated)
+    }
+  }
+
+  fun recordLocalBall(
+    record: LocalMatchRecord,
+    ballToken: String,
+    strikerSlotId: String? = null,
+    bowlerSlotId: String? = null,
+  ) {
     if (record.status == "completed") return
     val isTeamA = record.battingTeamIndex == 1L
     val currentRuns = if (isTeamA) record.teamARuns else record.teamBRuns
@@ -369,6 +492,13 @@ class WicketXViewModel(
     val nextWickets = (currentWickets + wicketToAdd).coerceAtMost(10L)
     val nextBalls = currentBalls + legalBallToAdd
     val nextRecent = (record.recentBalls + ballToken).takeLast(18)
+    val nextRoster =
+      PlayerIdCodec.applyBallToRoster(
+        roster = record.rosterPlayers,
+        ballToken = ballToken,
+        strikerSlotId = strikerSlotId,
+        bowlerSlotId = bowlerSlotId,
+      )
 
     val updated =
       if (isTeamA) {
@@ -377,6 +507,7 @@ class WicketXViewModel(
           teamAWickets = nextWickets,
           teamABalls = nextBalls,
           recentBalls = nextRecent,
+          rosterPlayers = nextRoster,
           resultText = "${record.teamAName}: $nextRuns/$nextWickets (${record.oversDisplay(nextBalls)} ov)",
         )
       } else {
@@ -397,13 +528,14 @@ class WicketXViewModel(
           teamBWickets = nextWickets,
           teamBBalls = nextBalls,
           recentBalls = nextRecent,
+          rosterPlayers = nextRoster,
           status = nextStatus,
           resultText = resultMsg,
         )
       }
 
     viewModelScope.launch {
-      repository.updateLocalMatch(updated)
+      persistAndSyncIfCompleted(record, updated)
     }
   }
 
@@ -430,8 +562,40 @@ class WicketXViewModel(
         record.teamARuns > record.teamBRuns -> "${record.teamAName} won by ${record.teamARuns - record.teamBRuns} runs"
         else -> "Match tied!"
       }
+    val completed = record.copy(status = "completed", resultText = resultMsg)
     viewModelScope.launch {
-      repository.updateLocalMatch(record.copy(status = "completed", resultText = resultMsg))
+      persistAndSyncIfCompleted(record, completed)
+    }
+  }
+
+  private suspend fun persistAndSyncIfCompleted(
+    previous: LocalMatchRecord,
+    next: LocalMatchRecord,
+  ) {
+    if (next.status == "completed" && !previous.statsSynced) {
+      val syncRes =
+        repository.syncMatchPlayerStatsToProfiles(
+          tournamentName = next.tournamentName,
+          matchTitle = next.matchTitle,
+          rosterPlayers = next.rosterPlayers,
+        )
+      val savedCount = syncRes.getOrDefault(0)
+      val guestCount = next.guestPlayerCount()
+      val finalRecord = next.copy(statsSynced = savedCount > 0)
+      repository.updateLocalMatch(finalRecord)
+      _actionMessage.value =
+        when {
+          savedCount > 0 && guestCount > 0 ->
+            "Saved stats to $savedCount ID-linked profile(s). $guestCount guest(s) not saved."
+          savedCount > 0 ->
+            "Tournament stats saved to $savedCount Player Profile(s)!"
+          guestCount > 0 ->
+            "Match finished. Guest players (no Unique ID) were not saved to any profile."
+          else ->
+            "Match completed!"
+        }
+    } else {
+      repository.updateLocalMatch(next)
     }
   }
 
