@@ -89,6 +89,13 @@ class AuthFlowTest {
     assertTrue(reauthDetail.message.contains("reauth failed [16]", ignoreCase = true))
     assertNull(reauthDetail.copyableSha1)
 
+    val registeredApkReauthDetail =
+      classifyGoogleAuthErrorDetail(
+        GetCredentialCancellationException("[16] Account reauth failed."),
+        installedSha1 = "0D:E4:EE:2F:4F:AB:D4:C7:1B:91:74:74:4B:13:DB:AA:07:A1:DD:72",
+      )
+    assertFalse(registeredApkReauthDetail.message.contains("not registered", ignoreCase = true))
+
     val providerMissingMsg = classifyGoogleAuthError(GetCredentialProviderConfigurationException("Provider missing"))
     assertTrue(providerMissingMsg.contains("Google Play Services", ignoreCase = true))
 

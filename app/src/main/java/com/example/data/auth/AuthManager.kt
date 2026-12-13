@@ -38,6 +38,11 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 const val REGISTERED_DEBUG_SHA1 = "ED:1C:1A:C5:A7:2A:14:90:5E:28:65:E2:63:A4:5A:1C:34:1B:53:02"
+val REGISTERED_SHA1_FINGERPRINTS =
+  setOf(
+    REGISTERED_DEBUG_SHA1,
+    "0D:E4:EE:2F:4F:AB:D4:C7:1B:91:74:74:4B:13:DB:AA:07:A1:DD:72",
+  )
 
 data class AuthErrorDetail(
   val message: String,
@@ -154,7 +159,7 @@ fun classifyGoogleAuthErrorDetail(
 
   val isSigningMismatch =
     !installedSha1.isNullOrBlank() &&
-      !installedSha1.equals(REGISTERED_DEBUG_SHA1, ignoreCase = true)
+      REGISTERED_SHA1_FINGERPRINTS.none { it.equals(installedSha1, ignoreCase = true) }
 
   return when {
     firebaseAuthError != null -> {
