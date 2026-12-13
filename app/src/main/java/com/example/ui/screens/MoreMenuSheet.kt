@@ -108,6 +108,8 @@ fun WicketXMoreMenuSheet(
   isGuest: Boolean,
   badge: SubscriptionBadge,
   appVersion: String = AppVersionInfo.currentVersion,
+  availableUpdateVersion: String? = null,
+  onUpdateBadgeClick: (() -> Unit)? = null,
   onOptionClick: (MoreMenuOption) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -252,12 +254,34 @@ fun WicketXMoreMenuSheet(
               style = MaterialTheme.typography.labelLarge,
               color = colors.onSurfaceVariant,
             )
-            Text(
-              text = "Version $appVersion",
-              style = WicketXScoreTypography.ScoreSm,
-              color = colors.neonGreen,
-              modifier = Modifier.testTag("more_menu_version_text"),
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (!availableUpdateVersion.isNullOrBlank() && onUpdateBadgeClick != null) {
+                Surface(
+                  onClick = onUpdateBadgeClick,
+                  color = colors.neonGreen.copy(alpha = 0.16f),
+                  border = BorderStroke(1.dp, colors.neonGreen),
+                  shape = RoundedCornerShape(999.dp),
+                  modifier = Modifier.testTag("more_menu_update_badge"),
+                ) {
+                  Text(
+                    text = "UPDATE v$availableUpdateVersion",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.neonGreen,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+              Text(
+                text = "Version $appVersion",
+                style = WicketXScoreTypography.ScoreSm,
+                color = colors.neonGreen,
+                modifier = Modifier.testTag("more_menu_version_text"),
+              )
+            }
           }
         }
       }

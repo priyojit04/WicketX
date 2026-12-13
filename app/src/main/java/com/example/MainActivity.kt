@@ -113,6 +113,9 @@ import com.example.data.preferences.LiveScorePreferences
 import com.example.data.preferences.OnboardingPreferences
 import com.example.data.repository.CricketCatalogData
 import com.example.data.repository.WicketXRepository
+import com.example.data.update.AppUpdatePreferences
+import com.example.data.update.AppUpdateRepository
+import com.example.data.update.AppUpdateState
 import com.example.notifications.CricketFollowCatalog
 import com.example.notifications.LiveScoreBackgroundScheduler
 import com.example.notifications.LiveScorePinNotifier
@@ -121,6 +124,7 @@ import com.example.notifications.TrackedLiveMatch
 import com.example.ui.components.PinnedLiveScoreBar
 import com.example.ui.components.WicketXTopBar
 import com.example.ui.screens.AllLiveMatchesScreen
+import com.example.ui.screens.AppUpdateDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.FavoriteTeamsEditorDialog
 import com.example.ui.screens.FollowingScreen
@@ -656,10 +660,15 @@ private fun WicketXMainShell(
   val lifecycleOwner = LocalLifecycleOwner.current
   val liveScorePrefs = remember(context) { LiveScorePreferences(context) }
   val liveSettings by liveScorePrefs.settingsState.collectAsStateWithLifecycle()
+  val appUpdatePrefs = remember(context) { AppUpdatePreferences(context) }
+  val updateSettings by appUpdatePrefs.settingsState.collectAsStateWithLifecycle()
   val smartCoordinator = remember(liveScorePrefs) { SmartLiveScoreCoordinator(liveScorePrefs) }
   var activeTrackedMatches by remember { mutableStateOf<List<TrackedLiveMatch>>(emptyList()) }
   var notificationPermissionVersion by remember { mutableIntStateOf(0) }
   var hasSeededAccountFavorites by rememberSaveable(sessionKey) { mutableStateOf(false) }
+  var updateState by remember { mutableStateOf<AppUpdateState>(AppUpdateState.Idle) }
+  var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
+  var didAutoCheckUpdates by rememberSaveable { mutableStateOf(false) }
 
   DisposableEffect(lifecycleOwner) {
     val observer =
@@ -674,6 +683,54 @@ private fun WicketXMainShell(
 
   val showFeedback: (String) -> Unit = { message ->
     scope.launch { snackbarHostState.showSnackbar(message) }
+  }
+
+  val runUpdateCheck: (Boolean) -> Unit = { userInitiated ->
+    if (updateState !is AppUpdateState.Checking) {
+      scope.launch {
+        updateState = AppUpdateState.Checking
+        val result = AppUpdateRepository.checkForUpdate()
+        updateState = result
+        appUpdatePrefs.recordCheckedNow()
+        when (result) {
+          is AppUpdateState.UpdateAvailable -> {
+            if (userInitiated || result.latestVersion != updateSettings.dismissedVersion) {
+              showUpdateDialog = true
+            }
+          }
+          is AppUpdateState.UpToDate -> {
+            if (userInitiated) {
+              showFeedback("WicketX v${result.currentVersion} is up to date")
+            }
+          }
+          is AppUpdateState.Error -> {
+            if (userInitiated) {
+              showFeedback(result.message)
+            }
+          }
+          AppUpdateState.Idle, AppUpdateState.Checking -> Unit
+        }
+      }
+    }
+  }
+
+  val openUpdateUrl: (String) -> Unit = { url ->
+    if (!AppUpdateRepository.openExternalUrl(context, url)) {
+      showFeedback("Unable to open update link")
+    }
+  }
+
+  val openReleasesOrStore: () -> Unit = {
+    if (!AppUpdateRepository.openStoreOrReleasesPage(context)) {
+      showFeedback("Unable to open store or releases page")
+    }
+  }
+
+  LaunchedEffect(updateSettings.autoCheckOnLaunch) {
+    if (updateSettings.autoCheckOnLaunch && !didAutoCheckUpdates) {
+      didAutoCheckUpdates = true
+      runUpdateCheck(false)
+    }
   }
 
   val notificationPermissionLauncher =
@@ -1147,6 +1204,25 @@ private fun WicketXMainShell(
         )
       }
 
+      val availableUpdate = updateState as? AppUpdateState.UpdateAvailable
+      if (showUpdateDialog && availableUpdate != null) {
+        AppUpdateDialog(
+          updateState = availableUpdate,
+          onUpdateNow = { url ->
+            showUpdateDialog = false
+            openUpdateUrl(url)
+          },
+          onViewRelease = { url ->
+            showUpdateDialog = false
+            openUpdateUrl(url)
+          },
+          onDismiss = {
+            showUpdateDialog = false
+            appUpdatePrefs.dismissVersion(availableUpdate.latestVersion)
+          },
+        )
+      }
+
       val overlay = activeOverlay
       if (overlay != null) {
         Scaffold(
@@ -1603,6 +1679,13 @@ private fun WicketXMainShell(
                     showFeedback("Stopped all active live score notifications")
                   },
                   onOpenFollowing = { activeOverlay = WicketXOverlay.Following },
+                  updateState = updateState,
+                  autoCheckUpdatesOnLaunch = updateSettings.autoCheckOnLaunch,
+                  lastUpdateCheckAtMs = updateSettings.lastCheckedAtMs,
+                  onToggleAutoCheckUpdates = { enabled -> appUpdatePrefs.setAutoCheckOnLaunch(enabled) },
+                  onCheckForUpdates = { runUpdateCheck(true) },
+                  onOpenUpdateUrl = openUpdateUrl,
+                  onOpenReleasesOrStore = openReleasesOrStore,
                 )
               }
 
@@ -1941,6 +2024,11 @@ private fun WicketXMainShell(
             userDisplayName = dashboard.account.fullName,
             isGuest = dashboard.isGuest,
             badge = dashboard.statusSummary.badge,
+            availableUpdateVersion = availableUpdate?.latestVersion,
+            onUpdateBadgeClick = {
+              showMoreMenu = false
+              showUpdateDialog = true
+            },
             onOptionClick = { option ->
               showMoreMenu = false
               when (option) {

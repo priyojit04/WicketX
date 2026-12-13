@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,11 +85,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.AppVersionInfo
 import com.example.R
 import com.example.data.model.ClubRecord
 import com.example.data.model.EntitlementFeature
+import com.example.data.update.AppUpdateState
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.preferences.LiveScoreSettingsState
@@ -485,6 +492,13 @@ fun SettingsScreen(
   onStopTrackedMatch: (String) -> Unit = {},
   onStopAllTrackedMatches: () -> Unit = {},
   onOpenFollowing: () -> Unit = {},
+  updateState: AppUpdateState = AppUpdateState.Idle,
+  autoCheckUpdatesOnLaunch: Boolean = true,
+  lastUpdateCheckAtMs: Long = 0L,
+  onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+  onCheckForUpdates: () -> Unit = {},
+  onOpenUpdateUrl: (String) -> Unit = {},
+  onOpenReleasesOrStore: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
@@ -912,6 +926,199 @@ fun SettingsScreen(
                 color = colors.neonGreen,
                 modifier = Modifier.testTag("settings_app_version"),
               )
+            }
+          }
+        }
+
+        // App Updates Card
+        val lastCheckedFormatted =
+          remember(lastUpdateCheckAtMs) {
+            if (lastUpdateCheckAtMs > 0L) {
+              DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+                .format(Date(lastUpdateCheckAtMs))
+            } else {
+              "Not checked yet"
+            }
+          }
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag("settings_app_updates_card"),
+          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+          border =
+            BorderStroke(
+              width = 1.dp,
+              color =
+                if (updateState is AppUpdateState.UpdateAvailable) colors.neonGreen.copy(alpha = 0.7f)
+                else colors.outlineVariant,
+            ),
+          shape = MaterialTheme.shapes.large,
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = colors.neonGreen)
+                Text("App Updates", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+              }
+              val statusBadgeText =
+                when (updateState) {
+                  AppUpdateState.Idle -> "v$appVersion"
+                  AppUpdateState.Checking -> "CHECKING"
+                  is AppUpdateState.UpToDate -> "UP TO DATE"
+                  is AppUpdateState.UpdateAvailable -> "UPDATE v${updateState.latestVersion}"
+                  is AppUpdateState.Error -> "RETRY"
+                }
+              val statusBadgeColor =
+                when (updateState) {
+                  is AppUpdateState.UpdateAvailable -> colors.neonGreen
+                  is AppUpdateState.UpToDate -> colors.neonGreen
+                  is AppUpdateState.Error -> colors.warning
+                  else -> colors.onSurfaceVariant
+                }
+              Surface(
+                color = statusBadgeColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, statusBadgeColor.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(999.dp),
+              ) {
+                Text(
+                  text = statusBadgeText,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = statusBadgeColor,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("settings_update_status_badge"),
+                )
+              }
+            }
+
+            Text(
+              text = "Installed: v$appVersion · Last checked: $lastCheckedFormatted",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+
+            when (updateState) {
+              AppUpdateState.Idle -> {
+                Text(
+                  text = "Check for the newest WicketX release anytime or enable automatic checks at launch.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                )
+              }
+
+              AppUpdateState.Checking -> {
+                Text(
+                  text = "Checking for the latest WicketX version...",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.neonGreen,
+                )
+              }
+
+              is AppUpdateState.UpToDate -> {
+                Text(
+                  text = "You're running the latest release (v${updateState.currentVersion}) via ${updateState.sourceLabel}.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.neonGreen,
+                  modifier = Modifier.testTag("settings_update_uptodate_text"),
+                )
+              }
+
+              is AppUpdateState.UpdateAvailable -> {
+                Surface(
+                  color = colors.pitchBlack,
+                  border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
+                  shape = MaterialTheme.shapes.medium,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(
+                      text = updateState.releaseTitle,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = colors.neonGreen,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = updateState.releaseNotes,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                      maxLines = 5,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Button(
+                      onClick = { onOpenUpdateUrl(updateState.downloadUrl ?: updateState.releaseUrl) },
+                      colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_download_update_button"),
+                    ) {
+                      Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                      Spacer(Modifier.width(8.dp))
+                      Text(
+                        text =
+                          if (updateState.downloadUrl != null) "Download v${updateState.latestVersion}"
+                          else "Update to v${updateState.latestVersion}",
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
+                  }
+                }
+              }
+
+              is AppUpdateState.Error -> {
+                Text(
+                  text = updateState.message,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.error,
+                  modifier = Modifier.testTag("settings_update_error_text"),
+                )
+              }
+            }
+
+            SettingsToggleRow(
+              label = "Auto-check for updates on launch",
+              checked = autoCheckUpdatesOnLaunch,
+              enabled = true,
+              testTag = "settings_auto_update_switch",
+              onCheckedChange = onToggleAutoCheckUpdates,
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Button(
+                onClick = onCheckForUpdates,
+                enabled = updateState !is AppUpdateState.Checking,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_check_updates_button"),
+              ) {
+                if (updateState is AppUpdateState.Checking) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.onNeonGreen,
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Text("Checking...", fontWeight = FontWeight.Bold)
+                } else {
+                  Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Check for Updates", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+
+              OutlinedButton(
+                onClick = onOpenReleasesOrStore,
+                border = BorderStroke(1.dp, colors.outline),
+                modifier = Modifier.height(48.dp).testTag("settings_open_releases_button"),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Releases", color = MaterialTheme.colorScheme.onSurface)
+              }
             }
           }
         }

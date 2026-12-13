@@ -13,16 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CricketMatch
@@ -64,6 +70,7 @@ import com.example.data.model.NewsArticle
 import com.example.data.model.PlayerProfileRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
+import com.example.data.update.AppUpdateState
 import com.example.ui.components.MatchCard
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
@@ -696,3 +703,118 @@ fun NewsArticleReaderScreen(
     }
   }
 }
+
+@Composable
+fun AppUpdateDialog(
+  updateState: AppUpdateState.UpdateAvailable,
+  onUpdateNow: (String) -> Unit,
+  onViewRelease: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  val targetUrl = updateState.downloadUrl ?: updateState.releaseUrl
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("app_update_dialog"),
+    containerColor = colors.darkNavy,
+    titleContentColor = MaterialTheme.colorScheme.onSurface,
+    textContentColor = colors.onSurfaceVariant,
+    icon = {
+      Icon(
+        imageVector = Icons.Filled.SystemUpdate,
+        contentDescription = null,
+        tint = colors.neonGreen,
+        modifier = Modifier.size(30.dp),
+      )
+    },
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = "WicketX Update Available",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = "v${updateState.currentVersion} → v${updateState.latestVersion}",
+          style = WicketXScoreTypography.ScoreSm,
+          color = colors.neonGreen,
+          modifier = Modifier.testTag("app_update_version_diff"),
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = updateState.releaseTitle,
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Surface(
+          color = colors.pitchBlack,
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+        ) {
+          Column(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+          ) {
+            Text(
+              text = updateState.releaseNotes,
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+          }
+        }
+        Text(
+          text = "Source: ${updateState.sourceLabel}",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.onSurfaceVariant,
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onUpdateNow(targetUrl) },
+        colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+        modifier = Modifier.testTag("app_update_now_button"),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+          contentDescription = null,
+          modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+          text = if (updateState.downloadUrl != null) "Download Update" else "Update Now",
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    },
+    dismissButton = {
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (updateState.downloadUrl != null) {
+          TextButton(
+            onClick = { onViewRelease(updateState.releaseUrl) },
+            modifier = Modifier.testTag("app_update_release_notes_button"),
+          ) {
+            Text("Release Page", color = colors.neonGreen)
+          }
+        }
+        TextButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("app_update_later_button"),
+        ) {
+          Text("Later", color = colors.onSurfaceVariant)
+        }
+      }
+    },
+  )
+}
+
