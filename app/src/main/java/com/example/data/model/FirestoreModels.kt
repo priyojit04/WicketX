@@ -6,6 +6,12 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+enum class AccessRole(val label: String) {
+  GUEST("Guest"),
+  USER("Member"),
+  ADMIN("Administrator"),
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserAccount(
@@ -15,6 +21,7 @@ data class UserAccount(
   val phoneNumber: String = "",
   val fullName: String = "",
   val role: String = "user",
+  val suspended: Boolean = false,
   val activePlanId: String = "free",
   val favoriteTeams: List<String> = listOf("India", "RCB", "Australia"),
   val favoritePlayers: List<String> = listOf("Virat Kohli", "J. Bumrah"),
@@ -34,6 +41,7 @@ data class PlayerProfileRecord(
   @DocumentId val id: String = "",
   val playerUniqueId: String = "",
   val ownerUserId: String = "",
+  val claimed: Boolean = true,
   val displayName: String = "",
   val roleLabel: String = "All-Rounder",
   val matchesPlayed: Long = 0L,
@@ -43,6 +51,8 @@ data class PlayerProfileRecord(
   val sixes: Long = 0L,
   val wickets: Long = 0L,
   val highScore: Long = 0L,
+  val bowlingBalls: Long = 0L,
+  val runsConceded: Long = 0L,
   val lastTournamentName: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -56,7 +66,64 @@ data class PlayerProfileRecord(
     if (matchesPlayed <= 0L) return "0.0"
     return String.format(java.util.Locale.US, "%.1f", totalRuns.toDouble() / matchesPlayed)
   }
+
+  fun bowlingEconomyDisplay(): String {
+    if (bowlingBalls <= 0L) return "0.00"
+    val overs = bowlingBalls.toDouble() / 6.0
+    return String.format(java.util.Locale.US, "%.2f", runsConceded.toDouble() / overs)
+  }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class TournamentRecord(
+  @DocumentId val id: String = "",
+  val name: String = "",
+  val formatTag: String = "T20",
+  val organizerUid: String = "",
+  val organizerName: String = "",
+  val venue: String = "",
+  val seasonSummary: String = "",
+  val maxTeams: Long = 8L,
+  val registeredTeamIds: List<String> = emptyList(),
+  val registeredTeamNames: List<String> = emptyList(),
+  val status: String = "open",
+  val moderated: Boolean = false,
+  val moderationNote: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TeamRecord(
+  @DocumentId val id: String = "",
+  val name: String = "",
+  val shortCode: String = "",
+  val city: String = "",
+  val captainName: String = "",
+  val ownerUserId: String = "",
+  val rosterPlayerIds: List<String> = emptyList(),
+  val tournamentIds: List<String> = emptyList(),
+  val moderated: Boolean = false,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ModerationReport(
+  @DocumentId val id: String = "",
+  val reporterUid: String = "",
+  val targetType: String = "tournament",
+  val targetId: String = "",
+  val targetName: String = "",
+  val reason: String = "",
+  val status: String = "open",
+  val adminNote: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
 
 @Keep
 @IgnoreExtraProperties
@@ -71,6 +138,8 @@ data class MatchPlayerSlot(
   val fours: Long = 0L,
   val sixes: Long = 0L,
   val wickets: Long = 0L,
+  val bowlingBalls: Long = 0L,
+  val runsConceded: Long = 0L,
 ) {
   fun qualifiesForProfileSync(): Boolean = PlayerIdCodec.isLinkedSlot(this)
 
@@ -86,6 +155,8 @@ data class MatchPlayerSlot(
       "fours" to fours.coerceAtLeast(0L),
       "sixes" to sixes.coerceAtLeast(0L),
       "wickets" to wickets.coerceAtLeast(0L),
+      "bowlingBalls" to bowlingBalls.coerceAtLeast(0L),
+      "runsConceded" to runsConceded.coerceAtLeast(0L),
     )
 }
 
@@ -131,6 +202,15 @@ object PlayerIdCodec {
         "6" -> 6L
         else -> 0L
       }
+    val bowlerRuns =
+      when (ballToken) {
+        "1", "WD", "NB" -> 1L
+        "2" -> 2L
+        "3" -> 3L
+        "4" -> 4L
+        "6" -> 6L
+        else -> 0L
+      }
     val isLegalDelivery = ballToken != "WD" && ballToken != "NB"
     val isFour = ballToken == "4"
     val isSix = ballToken == "6"
@@ -147,8 +227,13 @@ object PlayerIdCodec {
             sixes = updated.sixes + if (isSix) 1L else 0L,
           )
       }
-      if (isWicket && bowlerSlotId != null && slot.slotId == bowlerSlotId) {
-        updated = updated.copy(wickets = updated.wickets + 1L)
+      if (bowlerSlotId != null && slot.slotId == bowlerSlotId) {
+        updated =
+          updated.copy(
+            wickets = updated.wickets + if (isWicket) 1L else 0L,
+            bowlingBalls = updated.bowlingBalls + if (isLegalDelivery) 1L else 0L,
+            runsConceded = updated.runsConceded + bowlerRuns,
+          )
       }
       updated
     }
@@ -211,6 +296,7 @@ data class LocalMatchRecord(
   val userId: String = "",
   val matchTitle: String = "",
   val tournamentName: String = "",
+  val tournamentId: String = "",
   val venue: String = "",
   val totalOvers: Long = 20L,
   val teamAName: String = "",

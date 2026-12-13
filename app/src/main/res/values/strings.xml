@@ -79,4 +79,22 @@
     <string name="lookup_player_id_title">Lookup Player by Unique ID</string>
     <string name="play_tournament_match">Play Tournament Match</string>
     <string name="guest_no_save_notice">Players added without a Unique ID play as Guests — their stats are NOT saved.</string>
+    <string name="auth_prompt_title">Sign in to continue</string>
+    <string name="auth_prompt_message">Create a free WicketX account or log in to manage tournaments, teams, matches, and your cricket performance.</string>
+    <string name="auth_prompt_sign_in">Sign In</string>
+    <string name="auth_prompt_create_account">Create Account</string>
+    <string name="continue_as_guest">Continue Exploring as Guest</string>
+    <string name="guest_mode_title">Guest Explorer Mode</string>
+    <string name="guest_mode_desc">Browse live scores, scorecards, tournaments, teams, and player career stats freely. Sign in whenever you want to create, score, or save data.</string>
+    <string name="welcome_cinema_tagline">Every Ball. Every Run. Every Moment.</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+    <string name="onboarding_slide1_title">Live Cricket, Live Action</string>
+    <string name="onboarding_slide1_desc">Experience every ball, every run, and every wicket with live cricket scoring.</string>
+    <string name="onboarding_slide2_title">Your Tournament, Your Rules</string>
+    <string name="onboarding_slide2_desc">Create tournaments, manage teams, organize matches, and bring your cricket community together.</string>
+    <string name="onboarding_slide3_title">Every Player Has a Story</string>
+    <string name="onboarding_slide3_desc">Track player performances, explore statistics, and build your cricket legacy.</string>
+    <string name="replay_onboarding_cta">Replay Welcome &amp; Onboarding</string>
 </resources>

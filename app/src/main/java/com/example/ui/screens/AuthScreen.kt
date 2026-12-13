@@ -99,14 +99,22 @@ private enum class AuthFlowStep {
 }
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+  initialSignUpMode: Boolean = false,
+  skipWelcome: Boolean = false,
+  pendingActionLabel: String? = null,
+  onDismissToGuest: (() -> Unit)? = null,
+  onAuthSuccess: () -> Unit,
+) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val colors = WicketXThemeTokens.colors
 
-  var flowStep by rememberSaveable { mutableStateOf(AuthFlowStep.WELCOME) }
-  var isSignUpMode by rememberSaveable { mutableStateOf(false) }
+  var flowStep by rememberSaveable(skipWelcome) {
+    mutableStateOf(if (skipWelcome) AuthFlowStep.LOGIN_OR_SIGNUP else AuthFlowStep.WELCOME)
+  }
+  var isSignUpMode by rememberSaveable(initialSignUpMode) { mutableStateOf(initialSignUpMode) }
 
   var playerNameInput by rememberSaveable { mutableStateOf("") }
   var selectedRole by rememberSaveable { mutableStateOf("All-Rounder") }
@@ -136,10 +144,18 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 
   if (flowStep == AuthFlowStep.LOGIN_OR_SIGNUP) {
     BackHandler(enabled = !isLoading) {
-      verificationId = null
-      otpInput = ""
-      errorMessage = null
-      flowStep = AuthFlowStep.WELCOME
+      if (skipWelcome && onDismissToGuest != null) {
+        onDismissToGuest()
+      } else {
+        verificationId = null
+        otpInput = ""
+        errorMessage = null
+        flowStep = AuthFlowStep.WELCOME
+      }
+    }
+  } else if (onDismissToGuest != null) {
+    BackHandler(enabled = !isLoading) {
+      onDismissToGuest()
     }
   }
 
@@ -195,21 +211,28 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 isSignUpMode = false
                 flowStep = AuthFlowStep.LOGIN_OR_SIGNUP
               },
+              onContinueAsGuest = onDismissToGuest,
             )
           }
 
           AuthFlowStep.LOGIN_OR_SIGNUP -> {
             LoginOrSignUpStepContent(
               isSignUpMode = isSignUpMode,
+              pendingActionLabel = pendingActionLabel,
+              onDismissToGuest = onDismissToGuest,
               onToggleMode = { signUp ->
                 isSignUpMode = signUp
                 errorMessage = null
               },
               onBackToWelcome = {
-                verificationId = null
-                otpInput = ""
-                errorMessage = null
-                flowStep = AuthFlowStep.WELCOME
+                if (skipWelcome && onDismissToGuest != null) {
+                  onDismissToGuest()
+                } else {
+                  verificationId = null
+                  otpInput = ""
+                  errorMessage = null
+                  flowStep = AuthFlowStep.WELCOME
+                }
               },
               playerNameInput = playerNameInput,
               onPlayerNameChange = { playerNameInput = it },
@@ -325,6 +348,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 private fun WelcomeStepContent(
   onGetStartedSignUp: () -> Unit,
   onLogin: () -> Unit,
+  onContinueAsGuest: (() -> Unit)? = null,
 ) {
   val colors = WicketXThemeTokens.colors
   Column(
@@ -473,6 +497,20 @@ private fun WelcomeStepContent(
         color = colors.neonGreen,
       )
     }
+
+    if (onContinueAsGuest != null) {
+      Spacer(modifier = Modifier.height(6.dp))
+      TextButton(
+        onClick = onContinueAsGuest,
+        modifier = Modifier.testTag("auth_continue_guest_button"),
+      ) {
+        Text(
+          text = stringResource(id = R.string.continue_as_guest),
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.onSurfaceVariant,
+        )
+      }
+    }
   }
 }
 
@@ -480,6 +518,8 @@ private fun WelcomeStepContent(
 @Composable
 private fun LoginOrSignUpStepContent(
   isSignUpMode: Boolean,
+  pendingActionLabel: String? = null,
+  onDismissToGuest: (() -> Unit)? = null,
   onToggleMode: (Boolean) -> Unit,
   onBackToWelcome: () -> Unit,
   playerNameInput: String,
@@ -539,6 +579,23 @@ private fun LoginOrSignUpStepContent(
           text = stringResource(id = R.string.auth_subtitle),
           style = MaterialTheme.typography.bodySmall,
           color = colors.onSurfaceVariant,
+        )
+      }
+    }
+
+    if (!pendingActionLabel.isNullOrBlank()) {
+      Spacer(modifier = Modifier.height(10.dp))
+      Surface(
+        color = colors.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().testTag("auth_pending_action_banner"),
+      ) {
+        Text(
+          text = "Sign in to continue: $pendingActionLabel",
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.neonGreen,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
       }
     }
@@ -864,6 +921,21 @@ private fun LoginOrSignUpStepContent(
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurface,
       )
+    }
+
+    if (onDismissToGuest != null) {
+      Spacer(modifier = Modifier.height(8.dp))
+      TextButton(
+        onClick = onDismissToGuest,
+        enabled = !isLoading,
+        modifier = Modifier.testTag("auth_login_continue_guest_button"),
+      ) {
+        Text(
+          text = stringResource(id = R.string.continue_as_guest),
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.onSurfaceVariant,
+        )
+      }
     }
   }
 }

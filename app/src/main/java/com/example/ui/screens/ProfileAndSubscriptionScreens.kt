@@ -28,9 +28,14 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GppGood
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -52,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +98,23 @@ private fun formatEpochDate(ms: Long): String {
 fun ProfileTabScreen(
   dashboard: WicketXUserDashboard,
   isBusy: Boolean,
+  openClaimPlayerIdRequest: Boolean = false,
+  onConsumeClaimPlayerIdRequest: () -> Unit = {},
+  openCreateTeammateRequest: Boolean = false,
+  onConsumeCreateTeammateRequest: () -> Unit = {},
+  openEditNameRequest: Boolean = false,
+  onConsumeEditNameRequest: () -> Unit = {},
+  onRequestSignIn: () -> Unit = {},
+  onRequestCreateAccount: () -> Unit = {},
+  onAttemptClaimPlayerId: () -> Unit = {},
+  onAttemptCreateTeammateId: () -> Unit = {},
+  onAttemptEditAccountName: () -> Unit = {},
+  onClaimPlayerUniqueId: (String) -> Unit = {},
+  onUpdateAccountName: (String) -> Unit = {},
+  onAdminModerateTournament: (String, Boolean, String) -> Unit = { _, _, _ -> },
+  onAdminDeleteTeam: (String) -> Unit = {},
+  onAdminResolveReport: (String, String, String) -> Unit = { _, _, _ -> },
+  onReplayOnboarding: () -> Unit = {},
   onOpenUpgradePlans: () -> Unit,
   onCancelSubscription: () -> Unit,
   onUpdateCustomAlerts: (Boolean, Boolean, Boolean) -> Unit,
@@ -117,6 +140,110 @@ fun ProfileTabScreen(
   var lookupResult by remember { mutableStateOf<PlayerProfileRecord?>(null) }
   var lookupMessage by remember { mutableStateOf<String?>(null) }
   var showCreateTeammateDialog by remember { mutableStateOf(false) }
+  var showClaimIdDialog by remember { mutableStateOf(false) }
+  var showEditNameDialog by remember { mutableStateOf(false) }
+
+  LaunchedEffect(openClaimPlayerIdRequest) {
+    if (openClaimPlayerIdRequest && !dashboard.isGuest) {
+      showClaimIdDialog = true
+      onConsumeClaimPlayerIdRequest()
+    }
+  }
+
+  LaunchedEffect(openCreateTeammateRequest) {
+    if (openCreateTeammateRequest && !dashboard.isGuest) {
+      showCreateTeammateDialog = true
+      onConsumeCreateTeammateRequest()
+    }
+  }
+
+  LaunchedEffect(openEditNameRequest) {
+    if (openEditNameRequest && !dashboard.isGuest) {
+      showEditNameDialog = true
+      onConsumeEditNameRequest()
+    }
+  }
+
+  if (showEditNameDialog) {
+    var editedName by remember(dashboard.account.fullName) { mutableStateOf(dashboard.account.fullName) }
+    AlertDialog(
+      onDismissRequest = { showEditNameDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Update Account Name", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        OutlinedTextField(
+          value = editedName,
+          onValueChange = { editedName = it },
+          label = { Text("Full Name") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("edit_account_name_input"),
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (editedName.trim().length >= 2) {
+              onUpdateAccountName(editedName.trim())
+              showEditNameDialog = false
+            }
+          },
+          enabled = !isBusy && editedName.trim().length >= 2,
+          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_edit_account_name_button"),
+        ) {
+          Text("Save")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showEditNameDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showClaimIdDialog) {
+    var claimInput by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showClaimIdDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Claim Player Unique ID", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Enter an unclaimed squad Player Unique ID (e.g. WX-XXXX) created during a tournament to link its career runs, wickets, and history to your account.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+          )
+          OutlinedTextField(
+            value = claimInput,
+            onValueChange = { claimInput = it.uppercase() },
+            label = { Text("Player Unique ID") },
+            placeholder = { Text("WX-XXXXXXXX") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("claim_player_id_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val normalized = PlayerIdCodec.normalize(claimInput)
+            if (PlayerIdCodec.isValid(normalized)) {
+              onClaimPlayerUniqueId(normalized)
+              showClaimIdDialog = false
+            }
+          },
+          enabled = !isBusy && PlayerIdCodec.isValid(claimInput),
+          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_claim_player_id_button"),
+        ) {
+          Text("Claim & Link")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showClaimIdDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
 
   if (showCreateTeammateDialog) {
     var teammateName by remember { mutableStateOf("") }
@@ -128,7 +255,7 @@ fun ProfileTabScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Generate a cloud-synced Player Unique ID so your teammate's tournament stats save automatically.",
+            text = "Generate a cloud-synced claimable Player Unique ID so your teammate's tournament stats save automatically.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
           )
@@ -211,58 +338,134 @@ fun ProfileTabScreen(
         }
       }
 
-      // User Account Card
+      // User Account Card (Guest vs Authenticated)
       item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-          border = BorderStroke(1.dp, colors.outlineVariant),
-          shape = MaterialTheme.shapes.large,
-        ) {
-          Row(
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        if (dashboard.isGuest) {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("guest_account_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.6f)),
+            shape = MaterialTheme.shapes.large,
           ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text(
-                text = dashboard.account.fullName.ifBlank { "Cricket Fan" },
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              if (dashboard.account.phoneNumber.isNotBlank()) {
-                Text(
-                  text = dashboard.account.phoneNumber,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = colors.neonGreen,
-                )
-              }
-              if (dashboard.account.email.isNotBlank()) {
-                Text(
-                  text = dashboard.account.email,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = colors.onSurfaceVariant,
-                )
-              }
-              Spacer(modifier = Modifier.height(4.dp))
-              SubscriptionBadgePill(badge = summary.badge)
-            }
-            OutlinedButton(
-              onClick = onSignOut,
-              border = BorderStroke(1.dp, colors.outline),
-              modifier = Modifier.testTag("sign_out_button"),
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.Logout,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Icon(Icons.Filled.Person, contentDescription = null, tint = colors.neonGreen)
+                  Text(
+                    text = stringResource(id = R.string.guest_mode_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                SubscriptionBadgePill(badge = summary.badge)
+              }
+              Text(
+                text = stringResource(id = R.string.guest_mode_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
               )
-              Spacer(Modifier.width(6.dp))
-              Text("Sign out", color = MaterialTheme.colorScheme.onSurface)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Button(
+                  onClick = onRequestSignIn,
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                  modifier = Modifier.weight(1f).height(48.dp).testTag("profile_guest_sign_in_button"),
+                ) {
+                  Text(stringResource(id = R.string.auth_prompt_sign_in), fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                  onClick = onRequestCreateAccount,
+                  border = BorderStroke(1.dp, colors.neonGreen),
+                  modifier = Modifier.weight(1f).height(48.dp).testTag("profile_guest_create_account_button"),
+                ) {
+                  Text(stringResource(id = R.string.auth_prompt_create_account), color = colors.neonGreen)
+                }
+              }
+            }
+          }
+        } else {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                      text = dashboard.account.fullName.ifBlank { "Cricket Fan" },
+                      style = MaterialTheme.typography.headlineMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    IconButton(
+                      onClick = onAttemptEditAccountName,
+                      modifier = Modifier.size(36.dp).testTag("edit_account_name_button"),
+                    ) {
+                      Icon(Icons.Filled.Edit, contentDescription = "Edit account name", tint = colors.neonGreen, modifier = Modifier.size(18.dp))
+                    }
+                  }
+                  if (dashboard.account.phoneNumber.isNotBlank()) {
+                    Text(
+                      text = dashboard.account.phoneNumber,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.neonGreen,
+                    )
+                  }
+                  if (dashboard.account.email.isNotBlank()) {
+                    Text(
+                      text = dashboard.account.email,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SubscriptionBadgePill(badge = summary.badge)
+                    Surface(
+                      color = if (dashboard.isAdmin) colors.premiumGold.copy(alpha = 0.2f) else colors.primaryContainer,
+                      shape = RoundedCornerShape(999.dp),
+                    ) {
+                      Text(
+                        text = dashboard.accessRole.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (dashboard.isAdmin) colors.premiumGold else colors.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                      )
+                    }
+                  }
+                }
+                OutlinedButton(
+                  onClick = onSignOut,
+                  border = BorderStroke(1.dp, colors.outline),
+                  modifier = Modifier.testTag("sign_out_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(Modifier.width(6.dp))
+                  Text("Sign out", color = MaterialTheme.colorScheme.onSurface)
+                }
+              }
             }
           }
         }
@@ -270,31 +473,18 @@ fun ProfileTabScreen(
 
       // Player Unique ID & Career Tournament Stats Card
       item {
-        val ownProfile = dashboard.playerProfile
-        val ownUniqueId =
-          ownProfile?.playerUniqueId?.takeIf { it.isNotBlank() }
-            ?: dashboard.account.playerUniqueId
-        val activeRole = ownProfile?.roleLabel ?: "All-Rounder"
-
-        Card(
-          modifier = Modifier.fillMaxWidth().testTag("profile_player_unique_id_card"),
-          colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.65f)),
-          shape = MaterialTheme.shapes.large,
-        ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        if (dashboard.isGuest) {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("guest_player_identity_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Badge, contentDescription = null, tint = colors.neonGreen)
                 Text(
                   text = stringResource(id = R.string.player_unique_id_title),
@@ -302,85 +492,145 @@ fun ProfileTabScreen(
                   color = MaterialTheme.colorScheme.onSurface,
                 )
               }
-              if (ownUniqueId.isNotBlank()) {
-                OutlinedButton(
-                  onClick = {
-                    clipboardManager.setText(AnnotatedString(ownUniqueId))
-                    copiedId = ownUniqueId
-                  },
-                  border = BorderStroke(1.dp, colors.neonGreen),
-                  modifier = Modifier.testTag("copy_player_id_button"),
-                ) {
-                  Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(15.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text(
-                    text = if (copiedId == ownUniqueId) "Copied" else stringResource(id = R.string.copy_player_id),
-                    color = colors.neonGreen,
-                    style = MaterialTheme.typography.labelLarge,
-                  )
-                }
+              Text(
+                text = "Sign in or create an account to generate your personal Player Unique ID (WX-...) or claim an existing tournament profile so your runs, wickets, and averages stay synced.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+              Button(
+                onClick = onAttemptClaimPlayerId,
+                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("guest_claim_player_id_button"),
+              ) {
+                Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Create or Claim Player ID", fontWeight = FontWeight.Bold)
               }
             }
+          }
+        } else {
+          val ownProfile = dashboard.playerProfile
+          val ownUniqueId =
+            ownProfile?.playerUniqueId?.takeIf { it.isNotBlank() }
+              ?: dashboard.account.playerUniqueId
+          val activeRole = ownProfile?.roleLabel ?: "All-Rounder"
 
-            Surface(
-              color = colors.pitchBlack,
-              border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
-              shape = MaterialTheme.shapes.medium,
-              modifier = Modifier.fillMaxWidth(),
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("profile_player_unique_id_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.65f)),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text(
-                  text = ownUniqueId.ifBlank { "Generating ID..." },
-                  style = WicketXScoreTypography.ScoreLg.copy(fontFamily = FontFamily.Monospace),
-                  color = colors.neonGreen,
-                )
-                Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(Icons.Filled.Badge, contentDescription = null, tint = colors.neonGreen)
                   Text(
-                    text = activeRole.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    text = stringResource(id = R.string.player_unique_id_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                   )
                 }
+                if (ownUniqueId.isNotBlank()) {
+                  OutlinedButton(
+                    onClick = {
+                      clipboardManager.setText(AnnotatedString(ownUniqueId))
+                      copiedId = ownUniqueId
+                    },
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    modifier = Modifier.testTag("copy_player_id_button"),
+                  ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                      text = if (copiedId == ownUniqueId) "Copied" else stringResource(id = R.string.copy_player_id),
+                      color = colors.neonGreen,
+                      style = MaterialTheme.typography.labelLarge,
+                    )
+                  }
+                }
               }
-            }
 
-            Text(
-              text = stringResource(id = R.string.player_id_sync_hint),
-              style = MaterialTheme.typography.bodySmall,
-              color = colors.onSurfaceVariant,
-            )
-
-            if (ownUniqueId.isNotBlank()) {
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+              Surface(
+                color = colors.pitchBlack,
+                border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
               ) {
-                listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper").forEach { roleOption ->
-                  val selected = activeRole == roleOption
-                  FilterChip(
-                    selected = selected,
-                    onClick = { onUpdatePlayerRole(ownUniqueId, roleOption) },
-                    label = { Text(roleOption, style = MaterialTheme.typography.labelMedium) },
-                    colors =
-                      FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = colors.neonGreen,
-                        selectedLabelColor = colors.onNeonGreen,
-                        containerColor = colors.pitchBlack,
-                        labelColor = colors.onSurfaceVariant,
-                      ),
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = ownUniqueId.ifBlank { "Generating ID..." },
+                    style = WicketXScoreTypography.ScoreLg.copy(fontFamily = FontFamily.Monospace),
+                    color = colors.neonGreen,
                   )
+                  Surface(color = colors.primaryContainer, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                      text = activeRole.uppercase(),
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.onPrimaryContainer,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                  }
                 }
               }
+
+              Text(
+                text = stringResource(id = R.string.player_id_sync_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+
+              if (ownUniqueId.isNotBlank()) {
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper").forEach { roleOption ->
+                    val selected = activeRole == roleOption
+                    FilterChip(
+                      selected = selected,
+                      onClick = { onUpdatePlayerRole(ownUniqueId, roleOption) },
+                      label = { Text(roleOption, style = MaterialTheme.typography.labelMedium) },
+                      colors =
+                        FilterChipDefaults.filterChipColors(
+                          selectedContainerColor = colors.neonGreen,
+                          selectedLabelColor = colors.onNeonGreen,
+                          containerColor = colors.pitchBlack,
+                          labelColor = colors.onSurfaceVariant,
+                        ),
+                    )
+                  }
+                }
+              }
+
+              OutlinedButton(
+                onClick = onAttemptClaimPlayerId,
+                border = BorderStroke(1.dp, colors.outline),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("claim_player_id_button"),
+              ) {
+                Icon(Icons.Filled.Link, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Claim / Link Another Player ID", color = MaterialTheme.colorScheme.onSurface)
+              }
+
+              HorizontalDivider(color = colors.outlineVariant)
+
+              PlayerStatsSummaryGrid(profile = ownProfile)
             }
-
-            HorizontalDivider(color = colors.outlineVariant)
-
-            PlayerStatsSummaryGrid(profile = ownProfile)
           }
         }
       }
@@ -479,7 +729,7 @@ fun ProfileTabScreen(
         }
       }
 
-      // Managed / Teammate Player Unique IDs Card
+      // Managed / Teammate Player Unique IDs Card (Auth-Gated Creation)
       item {
         Card(
           modifier = Modifier.fillMaxWidth(),
@@ -503,13 +753,13 @@ fun ProfileTabScreen(
                   color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                  text = "Create Unique IDs for teammates so their tournament stats stay saved.",
+                  text = "Create claimable Unique IDs for teammates so their tournament stats stay saved.",
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )
               }
               OutlinedButton(
-                onClick = { showCreateTeammateDialog = true },
+                onClick = onAttemptCreateTeammateId,
                 border = BorderStroke(1.dp, colors.neonGreen),
                 modifier = Modifier.testTag("create_teammate_id_button"),
               ) {
@@ -534,7 +784,8 @@ fun ProfileTabScreen(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(teammate.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                      text = "${teammate.playerUniqueId} · ${teammate.roleLabel}",
+                      text = "${teammate.playerUniqueId} · ${teammate.roleLabel} · " +
+                        if (teammate.claimed) "Claimed" else "Claimable",
                       style = MaterialTheme.typography.labelMedium,
                       color = colors.neonGreen,
                     )
@@ -799,67 +1050,177 @@ fun ProfileTabScreen(
         }
       }
 
-      // Demo Lifecycle & Admin Test Controls
-      item {
-        Card(
-          modifier = Modifier.fillMaxWidth(),
-          colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
-          border = BorderStroke(1.dp, colors.outlineVariant),
-          shape = MaterialTheme.shapes.large,
-        ) {
-          Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+      // Administrator Moderation Console (Strictly Server-Authorized Admins Only)
+      if (dashboard.isAdmin) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("admin_moderation_panel"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.premiumGold.copy(alpha = 0.7f)),
+            shape = MaterialTheme.shapes.large,
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = colors.neonGreen)
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.GppGood, contentDescription = null, tint = colors.premiumGold)
+                Text(
+                  text = "Administrator Moderation",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = colors.premiumGold,
+                )
+              }
               Text(
-                text = "Demo Subscription & Admin Controls",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = "Open Reports: ${dashboard.moderationReports.count { it.status == "open" }} · Public Tournaments: ${dashboard.publicTournaments.size} · Teams: ${dashboard.publicTeams.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
               )
-            }
-            Text(
-              text = "Test subscription states, manual admin grants, extensions, and expiry auto-downgrade in Demo Mode.",
-              style = MaterialTheme.typography.bodySmall,
-              color = colors.onSurfaceVariant,
-            )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(
-                onClick = onAdminGrantPremium,
-                enabled = !isBusy,
-                modifier = Modifier.weight(1f).testTag("demo_admin_grant_premium"),
-              ) {
-                Text("Grant Premium", style = MaterialTheme.typography.labelLarge)
+              dashboard.moderationReports.take(5).forEach { report ->
+                Surface(
+                  color = colors.pitchBlack,
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, colors.outlineVariant),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                      Icon(Icons.Filled.Report, contentDescription = null, tint = colors.warning, modifier = Modifier.size(16.dp))
+                      Text("${report.targetName} (${report.targetType})", style = MaterialTheme.typography.titleSmall)
+                      Spacer(Modifier.weight(1f))
+                      Text(report.status.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.neonGreen)
+                    }
+                    Text(report.reason, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (report.status == "open") {
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                          onClick = { onAdminResolveReport(report.id, "resolved", "Reviewed by WicketX Admin") },
+                          enabled = !isBusy,
+                        ) {
+                          Text("Resolve", color = colors.neonGreen)
+                        }
+                        OutlinedButton(
+                          onClick = { onAdminResolveReport(report.id, "dismissed", "No policy violation") },
+                          enabled = !isBusy,
+                        ) {
+                          Text("Dismiss")
+                        }
+                      }
+                    }
+                  }
+                }
               }
-              OutlinedButton(
-                onClick = { onAdminExtendDays(30) },
-                enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                modifier = Modifier.weight(1f).testTag("demo_admin_extend_30d"),
-              ) {
-                Text("+30 Days", style = MaterialTheme.typography.labelLarge)
+
+              dashboard.publicTournaments.take(5).forEach { tournament ->
+                val isSuspended = tournament.moderated || tournament.status == "suspended"
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(tournament.name, style = MaterialTheme.typography.titleSmall)
+                    Text("${tournament.status.uppercase()} · ${tournament.organizerName}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                  }
+                  OutlinedButton(
+                    onClick = {
+                      onAdminModerateTournament(
+                        tournament.id,
+                        !isSuspended,
+                        if (!isSuspended) "Suspended by WicketX Administrator" else "Restored by Administrator",
+                      )
+                    },
+                    enabled = !isBusy,
+                  ) {
+                    Text(if (isSuspended) "Restore" else "Suspend", color = if (isSuspended) colors.neonGreen else colors.warning)
+                  }
+                }
+              }
+
+              dashboard.publicTeams.take(4).forEach { team ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text("${team.name} (${team.shortCode})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                  TextButton(
+                    onClick = { onAdminDeleteTeam(team.id) },
+                    enabled = !isBusy,
+                  ) {
+                    Text("Remove Team", color = colors.liveDot)
+                  }
+                }
               }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(
-                onClick = onSimulateExpiringSoon,
-                enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                modifier = Modifier.weight(1f).testTag("demo_sim_expiring_soon"),
-              ) {
-                Text("Preview 4d Left", style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      }
+
+      // Demo Lifecycle & Admin Test Controls (Authenticated Users)
+      if (!dashboard.isGuest) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = colors.neonGreen)
+                Text(
+                  text = "Demo Subscription & Admin Controls",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
               }
-              OutlinedButton(
-                onClick = onSimulateExpiryDowngrade,
-                enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                modifier = Modifier.weight(1f).testTag("demo_sim_expire"),
-              ) {
-                Text("Expire -> Free", style = MaterialTheme.typography.labelLarge)
+              Text(
+                text = "Test subscription states, manual admin grants, extensions, and expiry auto-downgrade in Demo Mode.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  onClick = onAdminGrantPremium,
+                  enabled = !isBusy,
+                  modifier = Modifier.weight(1f).testTag("demo_admin_grant_premium"),
+                ) {
+                  Text("Grant Premium", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                  onClick = { onAdminExtendDays(30) },
+                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
+                  modifier = Modifier.weight(1f).testTag("demo_admin_extend_30d"),
+                ) {
+                  Text("+30 Days", style = MaterialTheme.typography.labelLarge)
+                }
               }
-            }
-            if (summary.planId != SubscriptionPlanId.FREE) {
-              TextButton(onClick = onAdminRevokeFree, enabled = !isBusy) {
-                Text("Demo Admin: Revoke to Free Plan", color = colors.liveDot)
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  onClick = onSimulateExpiringSoon,
+                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
+                  modifier = Modifier.weight(1f).testTag("demo_sim_expiring_soon"),
+                ) {
+                  Text("Preview 4d Left", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                  onClick = onSimulateExpiryDowngrade,
+                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
+                  modifier = Modifier.weight(1f).testTag("demo_sim_expire"),
+                ) {
+                  Text("Expire -> Free", style = MaterialTheme.typography.labelLarge)
+                }
+              }
+              if (summary.planId != SubscriptionPlanId.FREE) {
+                TextButton(onClick = onAdminRevokeFree, enabled = !isBusy) {
+                  Text("Demo Admin: Revoke to Free Plan", color = colors.liveDot)
+                }
               }
             }
           }
@@ -906,6 +1267,24 @@ fun ProfileTabScreen(
           }
         }
       }
+
+      item {
+        Box(
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          TextButton(
+            onClick = onReplayOnboarding,
+            modifier = Modifier.testTag("replay_onboarding_button"),
+          ) {
+            Text(
+              text = stringResource(id = R.string.replay_onboarding_cta),
+              style = MaterialTheme.typography.labelLarge,
+              color = colors.onSurfaceVariant,
+            )
+          }
+        }
+      }
     }
   }
 }
@@ -921,6 +1300,7 @@ private fun PlayerStatsSummaryGrid(profile: PlayerProfileRecord?) {
   val wickets = profile?.wickets ?: 0L
   val avg = profile?.averageDisplay() ?: "0.0"
   val sr = profile?.strikeRateDisplay() ?: "0.0"
+  val economy = profile?.bowlingEconomyDisplay() ?: "0.00"
 
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -932,8 +1312,8 @@ private fun PlayerStatsSummaryGrid(profile: PlayerProfileRecord?) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       ProfileStatMetric(label = "Average", value = avg, modifier = Modifier.weight(1f))
       ProfileStatMetric(label = "Strike Rate", value = sr, modifier = Modifier.weight(1f))
+      ProfileStatMetric(label = "Economy", value = economy, modifier = Modifier.weight(1f))
       ProfileStatMetric(label = "4s / 6s", value = "$fours / $sixes", modifier = Modifier.weight(1f))
-      Spacer(modifier = Modifier.weight(1f))
     }
     if (!profile?.lastTournamentName.isNullOrBlank()) {
       Text(

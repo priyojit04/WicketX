@@ -4,6 +4,7 @@ import com.example.data.auth.PendingAuthProfile
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchPlayerSlot
+import com.example.data.model.ModerationReport
 import com.example.data.model.PaymentTransaction
 import com.example.data.model.PlayerIdCodec
 import com.example.data.model.PlayerProfileRecord
@@ -13,6 +14,8 @@ import com.example.data.model.SubscriptionHistoryEntry
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.model.SubscriptionStatusKey
 import com.example.data.model.SubscriptionStatusSummary
+import com.example.data.model.TeamRecord
+import com.example.data.model.TournamentRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.UserSubscription
 import com.google.firebase.auth.FirebaseAuth
@@ -21,6 +24,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +43,68 @@ class WicketXRepository(
 ) {
   private fun requireUserId(): String =
     auth.currentUser?.uid
-      ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
+      ?: throw IllegalStateException("Please sign in to perform this action.")
+
+  // Public read-only streams (accessible by Guests and Authenticated Users)
+  fun observePublicTournaments(): Flow<List<TournamentRecord>> {
+    val queryRef =
+      db.collection("tournaments")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(TournamentRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "tournaments")
+        emit(emptyList())
+      }
+  }
+
+  fun observePublicTeams(): Flow<List<TeamRecord>> {
+    val queryRef =
+      db.collection("teams")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(TeamRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "teams")
+        emit(emptyList())
+      }
+  }
+
+  fun observePublicPlayers(): Flow<List<PlayerProfileRecord>> {
+    val queryRef =
+      db.collection("players")
+        .orderBy("totalRuns", Query.Direction.DESCENDING)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "players")
+        emit(emptyList())
+      }
+  }
+
+  fun observeModerationReports(): Flow<List<ModerationReport>> {
+    val queryRef =
+      db.collection("moderation_reports")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(ModerationReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+      .catch { error ->
+        logSnapshotError(error, OperationType.LIST, "moderation_reports", auth.currentUser?.uid ?: "")
+        emit(emptyList())
+      }
+  }
 
   fun observeUserAccount(uid: String): Flow<UserAccount?> {
     val docRef = db.collection("users").document(uid)
@@ -110,13 +175,13 @@ class WicketXRepository(
     return docRef.snapshots()
       .map { snap -> snap.toObject(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
       .catch { error ->
-        logSnapshotError(error, OperationType.GET, docRef.path, auth.currentUser?.uid ?: "")
-        throw error
+        logPublicSnapshotError(error, OperationType.GET, docRef.path)
+        emit(null)
       }
   }
 
   fun observeOwnedPlayerProfiles(uid: String): Flow<List<PlayerProfileRecord>> {
-    val queryRef = db.collection("players").whereEqualTo("ownerUserId", uid)
+    val queryRef = db.collection("players").whereEqualTo("ownerUserId", uid).limit(50)
     return queryRef.snapshots()
       .map { snap ->
         snap.toObjects(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -136,6 +201,18 @@ class WicketXRepository(
     if (firestoreError == null && error is CancellationException) throw error
     val toLog = firestoreError ?: (error as? Exception)
     if (toLog != null && auth.currentUser?.uid == uid) {
+      handleFirestoreError(toLog, op, path)
+    }
+  }
+
+  private fun logPublicSnapshotError(error: Throwable, op: OperationType, path: String) {
+    val firestoreError =
+      generateSequence(error) { it.cause }
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()
+    if (firestoreError == null && error is CancellationException) throw error
+    val toLog = firestoreError ?: (error as? Exception)
+    if (toLog != null) {
       handleFirestoreError(toLog, op, path)
     }
   }
@@ -170,6 +247,7 @@ class WicketXRepository(
               "phoneNumber" to safePhone,
               "fullName" to safeName,
               "role" to "user",
+              "suspended" to false,
               "activePlanId" to SubscriptionPlanId.FREE.wireId,
               "favoriteTeams" to listOf("India", "RCB", "Australia"),
               "favoritePlayers" to listOf("Virat Kohli", "J. Bumrah"),
@@ -212,6 +290,7 @@ class WicketXRepository(
           mapOf(
             "playerUniqueId" to resolvedPlayerId,
             "ownerUserId" to user.uid,
+            "claimed" to true,
             "displayName" to accountName,
             "roleLabel" to initialRole,
             "matchesPlayed" to 0L,
@@ -221,6 +300,8 @@ class WicketXRepository(
             "sixes" to 0L,
             "wickets" to 0L,
             "highScore" to 0L,
+            "bowlingBalls" to 0L,
+            "runsConceded" to 0L,
             "lastTournamentName" to "",
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -237,6 +318,7 @@ class WicketXRepository(
     }
   }
 
+  // Public lookup allowed for Guests and Authenticated Users
   suspend fun lookupPlayerByUniqueId(rawId: String): Result<PlayerProfileRecord?> {
     val normalized = PlayerIdCodec.normalize(rawId)
     if (!PlayerIdCodec.isValid(normalized)) {
@@ -244,7 +326,6 @@ class WicketXRepository(
     }
     val path = "players/$normalized"
     return try {
-      requireUserId()
       val snap = db.collection("players").document(normalized).get().await()
       val profile =
         if (snap.exists()) {
@@ -264,6 +345,7 @@ class WicketXRepository(
   suspend fun createAdditionalPlayerProfile(
     displayName: String,
     roleLabel: String,
+    claimedByCreator: Boolean = false,
   ): Result<PlayerProfileRecord> {
     var path = "players/new"
     return try {
@@ -278,6 +360,7 @@ class WicketXRepository(
         mapOf(
           "playerUniqueId" to newId,
           "ownerUserId" to uid,
+          "claimed" to claimedByCreator,
           "displayName" to cleanName,
           "roleLabel" to cleanRole,
           "matchesPlayed" to 0L,
@@ -287,6 +370,8 @@ class WicketXRepository(
           "sixes" to 0L,
           "wickets" to 0L,
           "highScore" to 0L,
+          "bowlingBalls" to 0L,
+          "runsConceded" to 0L,
           "lastTournamentName" to "",
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
@@ -297,6 +382,7 @@ class WicketXRepository(
           id = newId,
           playerUniqueId = newId,
           ownerUserId = uid,
+          claimed = claimedByCreator,
           displayName = cleanName,
           roleLabel = cleanRole,
         )
@@ -305,6 +391,81 @@ class WicketXRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun claimAndLinkPlayerProfile(rawPlayerUniqueId: String): Result<PlayerProfileRecord> {
+    val normalized = PlayerIdCodec.normalize(rawPlayerUniqueId)
+    if (!PlayerIdCodec.isValid(normalized)) {
+      return Result.failure(IllegalArgumentException("Enter a valid Player Unique ID (e.g. WX-A1B2C3)."))
+    }
+    val path = "players/$normalized"
+    return try {
+      val uid = requireUserId()
+      val playerRef = db.collection("players").document(normalized)
+      val userRef = db.collection("users").document(uid)
+
+      val claimedRecord =
+        db.runTransaction { tx ->
+          val snap = tx.get(playerRef)
+          if (!snap.exists()) {
+            throw IllegalStateException("No player profile found for ID $normalized.")
+          }
+          val ownerUid = snap.getString("ownerUserId").orEmpty()
+          val alreadyClaimed = snap.getBoolean("claimed") ?: true
+          if (alreadyClaimed && ownerUid != uid) {
+            throw IllegalStateException("Player ID $normalized is already claimed by another account.")
+          }
+          tx.update(
+            playerRef,
+            mapOf(
+              "ownerUserId" to uid,
+              "claimed" to true,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+          tx.update(
+            userRef,
+            mapOf(
+              "playerUniqueId" to normalized,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+          snap.toObject(PlayerProfileRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            ?.copy(ownerUserId = uid, claimed = true)
+            ?: PlayerProfileRecord(id = normalized, playerUniqueId = normalized, ownerUserId = uid, claimed = true)
+        }.await()
+
+      Result.success(claimedRecord)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateUserFullName(fullName: String): Result<Unit> {
+    var path = "users/unknown"
+    return try {
+      val uid = requireUserId()
+      val cleanName = fullName.trim().take(80)
+      require(cleanName.isNotEmpty()) { "Name cannot be empty." }
+      path = "users/$uid"
+      db.collection("users").document(uid)
+        .update(
+          mapOf(
+            "fullName" to cleanName,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
       Result.failure(e)
     }
   }
@@ -319,6 +480,282 @@ class WicketXRepository(
         .update(
           mapOf(
             "roleLabel" to roleLabel.trim().ifEmpty { "All-Rounder" }.take(40),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun createTournament(
+    name: String,
+    formatTag: String,
+    venue: String,
+    seasonSummary: String,
+    maxTeams: Int,
+    organizerName: String,
+  ): Result<String> {
+    var path = "tournaments/new"
+    return try {
+      val uid = requireUserId()
+      val cleanName = name.trim().take(80)
+      require(cleanName.length >= 2) { "Tournament name must be at least 2 characters." }
+      val safeFormat = formatTag.takeIf { it in listOf("T20", "ODI", "TEST", "T10") } ?: "T20"
+      val cleanVenue = venue.trim().ifEmpty { "Local Cricket Ground" }.take(80)
+      val cleanOrgName = organizerName.trim().ifEmpty { "WicketX Organizer" }.take(80)
+      val docRef = db.collection("tournaments").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "name" to cleanName,
+          "formatTag" to safeFormat,
+          "organizerUid" to uid,
+          "organizerName" to cleanOrgName,
+          "venue" to cleanVenue,
+          "seasonSummary" to seasonSummary.trim().ifEmpty { "Community $safeFormat tournament" }.take(300),
+          "maxTeams" to maxTeams.coerceIn(2, 32).toLong(),
+          "registeredTeamIds" to emptyList<String>(),
+          "registeredTeamNames" to emptyList<String>(),
+          "status" to "open",
+          "moderated" to false,
+          "moderationNote" to "",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(docRef.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateTournamentStatus(tournamentId: String, status: String): Result<Unit> {
+    val path = "tournaments/$tournamentId"
+    return try {
+      requireUserId()
+      require(status in listOf("open", "live", "completed")) { "Invalid tournament status." }
+      db.collection("tournaments").document(tournamentId)
+        .update(
+          mapOf(
+            "status" to status,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteTournament(tournamentId: String): Result<Unit> {
+    val path = "tournaments/$tournamentId"
+    return try {
+      requireUserId()
+      db.collection("tournaments").document(tournamentId).delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun createTeam(
+    name: String,
+    shortCode: String,
+    city: String,
+    captainName: String,
+    initialRosterIds: List<String> = emptyList(),
+  ): Result<String> {
+    var path = "teams/new"
+    return try {
+      val uid = requireUserId()
+      val cleanName = name.trim().take(60)
+      require(cleanName.length >= 2) { "Team name must be at least 2 characters." }
+      val cleanCode =
+        shortCode.trim().uppercase().filter { it.isLetterOrDigit() }
+          .ifEmpty { cleanName.filter { it.isLetterOrDigit() }.uppercase() }
+          .take(5)
+          .let { if (it.length < 2) "WX" else it }
+      val cleanCaptain = captainName.trim().ifEmpty { "Captain" }.take(80)
+      val docRef = db.collection("teams").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "name" to cleanName,
+          "shortCode" to cleanCode,
+          "city" to city.trim().take(60),
+          "captainName" to cleanCaptain,
+          "ownerUserId" to uid,
+          "rosterPlayerIds" to initialRosterIds.map { PlayerIdCodec.normalize(it) }.distinct().take(25),
+          "tournamentIds" to emptyList<String>(),
+          "moderated" to false,
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(docRef.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun registerTeamInTournament(tournamentId: String, team: TeamRecord): Result<Unit> {
+    val path = "tournaments/$tournamentId"
+    return try {
+      val uid = requireUserId()
+      require(team.id.isNotBlank()) { "Team ID is required." }
+      require(team.ownerUserId == uid) { "You can only register teams you own." }
+      val tourneyRef = db.collection("tournaments").document(tournamentId)
+      val teamRef = db.collection("teams").document(team.id)
+
+      db.runTransaction { tx ->
+        val tourneySnap = tx.get(tourneyRef)
+        if (!tourneySnap.exists()) throw IllegalStateException("Tournament not found.")
+        val currentIds =
+          (tourneySnap.get("registeredTeamIds") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val currentNames =
+          (tourneySnap.get("registeredTeamNames") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        val maxTeams = (tourneySnap.getLong("maxTeams") ?: 8L).toInt()
+        if (currentIds.contains(team.id)) {
+          throw IllegalStateException("${team.name} is already registered in this tournament.")
+        }
+        if (currentIds.size >= maxTeams) {
+          throw IllegalStateException("This tournament has reached its team limit ($maxTeams).")
+        }
+        tx.update(
+          tourneyRef,
+          mapOf(
+            "registeredTeamIds" to (currentIds + team.id),
+            "registeredTeamNames" to (currentNames + team.name),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        tx.update(
+          teamRef,
+          mapOf(
+            "tournamentIds" to (team.tournamentIds + tournamentId).distinct().take(20),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitModerationReport(
+    targetType: String,
+    targetId: String,
+    targetName: String,
+    reason: String,
+  ): Result<Unit> {
+    var path = "moderation_reports/new"
+    return try {
+      val uid = requireUserId()
+      val cleanReason = reason.trim().take(300)
+      require(cleanReason.length >= 3) { "Please describe the issue (at least 3 characters)." }
+      val safeType = targetType.takeIf { it in listOf("tournament", "team", "player", "match") } ?: "tournament"
+      val docRef = db.collection("moderation_reports").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "reporterUid" to uid,
+          "targetType" to safeType,
+          "targetId" to targetId.take(128),
+          "targetName" to targetName.trim().ifEmpty { targetId }.take(120),
+          "reason" to cleanReason,
+          "status" to "open",
+          "adminNote" to "",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminModerateTournament(
+    tournamentId: String,
+    suspendTournament: Boolean,
+    note: String,
+  ): Result<Unit> {
+    val path = "tournaments/$tournamentId"
+    return try {
+      requireUserId()
+      db.collection("tournaments").document(tournamentId)
+        .update(
+          mapOf(
+            "status" to if (suspendTournament) "suspended" else "open",
+            "moderated" to suspendTournament,
+            "moderationNote" to note.trim().take(200),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminDeleteTeam(teamId: String): Result<Unit> {
+    val path = "teams/$teamId"
+    return try {
+      requireUserId()
+      db.collection("teams").document(teamId).delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminResolveModerationReport(
+    reportId: String,
+    status: String,
+    note: String,
+  ): Result<Unit> {
+    val path = "moderation_reports/$reportId"
+    return try {
+      requireUserId()
+      require(status in listOf("resolved", "dismissed")) { "Invalid resolution status." }
+      db.collection("moderation_reports").document(reportId)
+        .update(
+          mapOf(
+            "status" to status,
+            "adminNote" to note.trim().take(240),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
         )
@@ -473,7 +910,6 @@ class WicketXRepository(
         else null to 0
       val finalAmount = (planSpec.priceInr - discountInr).coerceAtLeast(0)
 
-      // Check idempotency key to prevent duplicate demo activations on double tap
       val txCol = db.collection("users").document(uid).collection("transactions")
       val dupCheck = txCol.whereEqualTo("idempotencyKey", idempotencyKey).get().await()
       if (!dupCheck.isEmpty) {
@@ -494,7 +930,6 @@ class WicketXRepository(
       val invoiceNumber = "DEMO-INV-$datePart-$suffix"
 
       val batch = db.batch()
-      // If user had an earlier active/cancelled demo subscription, mark it expired so only one is active
       if (existingActiveSub != null && existingActiveSub.id.isNotBlank() && existingActiveSub.status != "expired") {
         val oldRef = db.collection("users").document(uid).collection("subscriptions").document(existingActiveSub.id)
         batch.update(
@@ -644,7 +1079,7 @@ class WicketXRepository(
       val subRef = db.collection("users").document(uid).collection("subscriptions").document(subscription.id)
       val histRef = db.collection("users").document(uid).collection("subscription_history").document()
       path = subRef.path
-      val soonExpiresMs = System.currentTimeMillis() + (4L * 86_400_000L) // 4 days left (<= 7 days)
+      val soonExpiresMs = System.currentTimeMillis() + (4L * 86_400_000L)
       val batch = db.batch()
       batch.update(
         subRef,
@@ -772,6 +1207,7 @@ class WicketXRepository(
   suspend fun createLocalMatch(
     matchTitle: String,
     tournamentName: String,
+    tournamentId: String = "",
     venue: String,
     totalOvers: Int,
     teamAName: String,
@@ -789,6 +1225,7 @@ class WicketXRepository(
           "userId" to uid,
           "matchTitle" to matchTitle.trim().take(100),
           "tournamentName" to tournamentName.trim().take(80),
+          "tournamentId" to tournamentId.trim().take(128),
           "venue" to venue.trim().take(80),
           "totalOvers" to totalOvers.coerceIn(1, 50).toLong(),
           "teamAName" to teamAName.trim().take(40),
@@ -880,6 +1317,8 @@ class WicketXRepository(
         val totalAddFours = slots.sumOf { it.fours.coerceAtLeast(0L) }
         val totalAddSixes = slots.sumOf { it.sixes.coerceAtLeast(0L) }
         val totalAddWickets = slots.sumOf { it.wickets.coerceAtLeast(0L) }
+        val totalAddBowlingBalls = slots.sumOf { it.bowlingBalls.coerceAtLeast(0L) }
+        val totalAddRunsConceded = slots.sumOf { it.runsConceded.coerceAtLeast(0L) }
         val matchBest = slots.maxOfOrNull { it.runs.coerceAtLeast(0L) } ?: 0L
 
         val playerRef = db.collection("players").document(playerUniqueId)
@@ -895,6 +1334,8 @@ class WicketXRepository(
             val curSixes = (snap.getLong("sixes") ?: 0L).coerceAtLeast(0L)
             val curWickets = (snap.getLong("wickets") ?: 0L).coerceAtLeast(0L)
             val curHigh = (snap.getLong("highScore") ?: 0L).coerceAtLeast(0L)
+            val curBowlBalls = (snap.getLong("bowlingBalls") ?: 0L).coerceAtLeast(0L)
+            val curRunsConceded = (snap.getLong("runsConceded") ?: 0L).coerceAtLeast(0L)
 
             tx.update(
               playerRef,
@@ -906,6 +1347,8 @@ class WicketXRepository(
                 "sixes" to (curSixes + totalAddSixes),
                 "wickets" to (curWickets + totalAddWickets),
                 "highScore" to maxOf(curHigh, matchBest),
+                "bowlingBalls" to (curBowlBalls + totalAddBowlingBalls),
+                "runsConceded" to (curRunsConceded + totalAddRunsConceded),
                 "lastTournamentName" to resolvedTournament,
                 "updatedAt" to FieldValue.serverTimestamp(),
               )
@@ -941,6 +1384,8 @@ class WicketXRepository(
   }
 
   companion object {
+    const val VERIFIED_ADMIN_EMAIL = "priyojitchowdhury2001@gmail.com"
+
     fun resolveStatusSummary(
       account: UserAccount?,
       subscriptions: List<UserSubscription>,
@@ -998,7 +1443,6 @@ class WicketXRepository(
         )
       }
 
-      // No active paid plan: either expired previously or never purchased
       val hasExpiredPaidHistory =
         latestSub != null && latestSub.planId != SubscriptionPlanId.FREE.wireId
       val freeSpec = SubscriptionCatalog.findPlan(SubscriptionPlanId.FREE)

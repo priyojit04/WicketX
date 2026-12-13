@@ -10,6 +10,7 @@
         "phoneNumber": { "type": "string" },
         "fullName": { "type": "string" },
         "role": { "type": "string", "enum": ["user", "admin"] },
+        "suspended": { "type": "boolean" },
         "activePlanId": { "type": "string", "enum": ["free", "pro_monthly", "pro_yearly", "premium_yearly"] },
         "favoriteTeams": { "type": "array" },
         "favoritePlayers": { "type": "array" },
@@ -39,11 +40,12 @@
     },
     "PlayerProfileRecord": {
       "title": "PlayerProfileRecord",
-      "description": "Publicly lookup-by-ID WicketX player profile that stores cumulative career and tournament batting/bowling stats only for players linked via Player Unique ID.",
+      "description": "Publicly readable WicketX player identity and career/tournament stats linked via Player Unique ID.",
       "type": "object",
       "properties": {
         "playerUniqueId": { "type": "string" },
         "ownerUserId": { "type": "string" },
+        "claimed": { "type": "boolean" },
         "displayName": { "type": "string" },
         "roleLabel": { "type": "string" },
         "matchesPlayed": { "type": "integer" },
@@ -53,6 +55,8 @@
         "sixes": { "type": "integer" },
         "wickets": { "type": "integer" },
         "highScore": { "type": "integer" },
+        "bowlingBalls": { "type": "integer" },
+        "runsConceded": { "type": "integer" },
         "lastTournamentName": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
@@ -70,6 +74,94 @@
         "wickets",
         "highScore",
         "lastTournamentName",
+        "createdAt"
+      ]
+    },
+    "TournamentRecord": {
+      "title": "TournamentRecord",
+      "description": "Publicly readable community or league cricket tournament managed by an authenticated organizer.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "formatTag": { "type": "string", "enum": ["T20", "ODI", "TEST", "T10"] },
+        "organizerUid": { "type": "string" },
+        "organizerName": { "type": "string" },
+        "venue": { "type": "string" },
+        "seasonSummary": { "type": "string" },
+        "maxTeams": { "type": "integer" },
+        "registeredTeamIds": { "type": "array" },
+        "registeredTeamNames": { "type": "array" },
+        "status": { "type": "string", "enum": ["open", "live", "completed", "suspended"] },
+        "moderated": { "type": "boolean" },
+        "moderationNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "name",
+        "formatTag",
+        "organizerUid",
+        "organizerName",
+        "venue",
+        "seasonSummary",
+        "maxTeams",
+        "registeredTeamIds",
+        "registeredTeamNames",
+        "status",
+        "moderated",
+        "createdAt"
+      ]
+    },
+    "TeamRecord": {
+      "title": "TeamRecord",
+      "description": "Publicly readable cricket team owned by an authenticated captain or manager.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "shortCode": { "type": "string" },
+        "city": { "type": "string" },
+        "captainName": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "rosterPlayerIds": { "type": "array" },
+        "tournamentIds": { "type": "array" },
+        "moderated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "name",
+        "shortCode",
+        "city",
+        "captainName",
+        "ownerUserId",
+        "rosterPlayerIds",
+        "tournamentIds",
+        "moderated",
+        "createdAt"
+      ]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "Authenticated user report of inappropriate tournament, team, or player content for admin review.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["tournament", "team", "player", "match"] },
+        "targetId": { "type": "string" },
+        "targetName": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "reporterUid",
+        "targetType",
+        "targetId",
+        "targetName",
+        "reason",
+        "status",
         "createdAt"
       ]
     },
@@ -167,6 +259,7 @@
         "userId": { "type": "string" },
         "matchTitle": { "type": "string" },
         "tournamentName": { "type": "string" },
+        "tournamentId": { "type": "string" },
         "venue": { "type": "string" },
         "totalOvers": { "type": "integer" },
         "teamAName": { "type": "string" },
@@ -212,11 +305,23 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Per-user WicketX account profile and preferences."
+      "description": "Per-user private WicketX account profile and preferences."
     },
     "/players/{playerUniqueId}": {
       "schema": { "$ref": "#/entities/PlayerProfileRecord" },
-      "description": "Player Unique ID profiles for lookup and persistent tournament statistics."
+      "description": "Publicly readable Player Unique ID profiles for lookup, claim/link, and persistent tournament statistics."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/TournamentRecord" },
+      "description": "Publicly readable community tournaments created and managed by authenticated organizers."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamRecord" },
+      "description": "Publicly readable teams managed by authenticated captains/owners."
+    },
+    "/moderation_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationReport" },
+      "description": "Moderation reports queue submitted by authenticated users and readable/managed strictly by admins."
     },
     "/users/{userId}/subscriptions/{subscriptionId}": {
       "schema": { "$ref": "#/entities/UserSubscription" },

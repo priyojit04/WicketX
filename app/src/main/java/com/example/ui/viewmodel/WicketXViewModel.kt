@@ -2,16 +2,23 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AccessRole
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchCategory
 import com.example.data.model.MatchPlayerSlot
+import com.example.data.model.ModerationReport
 import com.example.data.model.PaymentTransaction
 import com.example.data.model.PlayerIdCodec
 import com.example.data.model.PlayerProfileRecord
+import com.example.data.model.SubscriptionBadge
+import com.example.data.model.SubscriptionCatalog
 import com.example.data.model.SubscriptionHistoryEntry
 import com.example.data.model.SubscriptionPlanId
+import com.example.data.model.SubscriptionStatusKey
 import com.example.data.model.SubscriptionStatusSummary
+import com.example.data.model.TeamRecord
+import com.example.data.model.TournamentRecord
 import com.example.data.model.UserAccount
 import com.example.data.model.UserSubscription
 import com.example.data.repository.WicketXRepository
@@ -19,6 +26,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,22 +47,89 @@ sealed interface UiState<out T> {
 }
 
 data class WicketXUserDashboard(
+  val accessRole: AccessRole = AccessRole.GUEST,
   val account: UserAccount,
   val playerProfile: PlayerProfileRecord? = null,
   val managedPlayerProfiles: List<PlayerProfileRecord> = emptyList(),
-  val subscriptions: List<UserSubscription>,
-  val transactions: List<PaymentTransaction>,
-  val history: List<SubscriptionHistoryEntry>,
-  val localMatches: List<LocalMatchRecord>,
+  val publicTournaments: List<TournamentRecord> = emptyList(),
+  val publicTeams: List<TeamRecord> = emptyList(),
+  val publicPlayers: List<PlayerProfileRecord> = emptyList(),
+  val moderationReports: List<ModerationReport> = emptyList(),
+  val subscriptions: List<UserSubscription> = emptyList(),
+  val transactions: List<PaymentTransaction> = emptyList(),
+  val history: List<SubscriptionHistoryEntry> = emptyList(),
+  val localMatches: List<LocalMatchRecord> = emptyList(),
   val statusSummary: SubscriptionStatusSummary,
 ) {
+  val isGuest: Boolean
+    get() = accessRole == AccessRole.GUEST
+
+  val isAuthenticated: Boolean
+    get() = accessRole != AccessRole.GUEST
+
+  val isAdmin: Boolean
+    get() = accessRole == AccessRole.ADMIN
+
+  fun canManageTournament(tournament: TournamentRecord): Boolean =
+    isAdmin || (!isGuest && tournament.organizerUid == account.userId)
+
+  fun canManageTeam(team: TeamRecord): Boolean =
+    isAdmin || (!isGuest && team.ownerUserId == account.userId)
+
   fun hasFeature(feature: EntitlementFeature): Boolean =
     statusSummary.planId.tierRank >= feature.requiredTierRank
+
+  companion object {
+    fun guestDashboard(
+      publicTournaments: List<TournamentRecord> = emptyList(),
+      publicTeams: List<TeamRecord> = emptyList(),
+      publicPlayers: List<PlayerProfileRecord> = emptyList(),
+    ): WicketXUserDashboard {
+      val freeSpec = SubscriptionCatalog.findPlan(SubscriptionPlanId.FREE)
+      return WicketXUserDashboard(
+        accessRole = AccessRole.GUEST,
+        account =
+          UserAccount(
+            userId = "",
+            fullName = "Guest Explorer",
+            role = "guest",
+            activePlanId = SubscriptionPlanId.FREE.wireId,
+            favoriteTeams = listOf("India", "RCB", "Australia"),
+            favoritePlayers = emptyList(),
+            reminderMatchIds = emptyList(),
+            customAlertWickets = false,
+            customAlertMilestones = false,
+            customAlertPowerplay = false,
+          ),
+        publicTournaments = publicTournaments,
+        publicTeams = publicTeams,
+        publicPlayers = publicPlayers,
+        statusSummary =
+          SubscriptionStatusSummary(
+            planId = SubscriptionPlanId.FREE,
+            planName = freeSpec.name,
+            badge = SubscriptionBadge("GUEST", "guest"),
+            statusKey = SubscriptionStatusKey.NONE,
+            statusMessage = "Browsing in read-only Guest Mode. Sign in to create or save.",
+            priceDisplay = freeSpec.priceDisplay,
+            startedAtMs = 0L,
+            expiresAtMs = 0L,
+            cancelAtPeriodEnd = false,
+            unlockedFeatures =
+              EntitlementFeature.entries
+                .filter { it.requiredTierRank == 0 }
+                .map { it.label },
+            demoMode = true,
+            activeSubscriptionDocId = null,
+          ),
+      )
+    }
+  }
 }
 
 class WicketXViewModel(
   private val repository: WicketXRepository,
-  private val currentUserId: String,
+  private val currentUserId: String?,
   private val currentUser: FirebaseUser?,
 ) : ViewModel() {
 
@@ -85,7 +161,16 @@ class WicketXViewModel(
     }
   }
 
+  private fun isVerifiedAdmin(account: UserAccount?): Boolean {
+    if (currentUser == null || currentUserId.isNullOrBlank()) return false
+    val isVerifiedOwnerEmail =
+      currentUser.email?.equals(WicketXRepository.VERIFIED_ADMIN_EMAIL, ignoreCase = true) == true &&
+        currentUser.isEmailVerified
+    return isVerifiedOwnerEmail || account?.role == "admin"
+  }
+
   fun autoDowngradeExpiredIfNeeded(subscriptions: List<UserSubscription>) {
+    if (currentUserId.isNullOrBlank()) return
     val nowMs = System.currentTimeMillis()
     val expiredActive =
       subscriptions.filter {
@@ -104,54 +189,103 @@ class WicketXViewModel(
     }
   }
 
-  @OptIn(ExperimentalCoroutinesApi::class)
-  private val accountAndProfileFlow =
-    repository.observeUserAccount(currentUserId).flatMapLatest { account ->
-      val uniqueId = account?.playerUniqueId.orEmpty()
-      repository.observePlayerProfile(uniqueId).map { profile -> account to profile }
+  private val publicDirectoryFlow =
+    combine(
+      repository.observePublicTournaments(),
+      repository.observePublicTeams(),
+      repository.observePublicPlayers(),
+    ) { tournaments, teams, players ->
+      Triple(tournaments, teams, players)
     }
 
-  private val matchesAndManagedProfilesFlow =
-    combine(
-      repository.observeLocalMatches(currentUserId),
-      repository.observeOwnedPlayerProfiles(currentUserId),
-    ) { localMatches, ownedProfiles -> localMatches to ownedProfiles }
-
-  val dashboardState: StateFlow<UiState<WicketXUserDashboard>> =
-    combine(
-      accountAndProfileFlow,
-      repository.observeSubscriptions(currentUserId),
-      repository.observeTransactions(currentUserId),
-      repository.observeHistory(currentUserId),
-      matchesAndManagedProfilesFlow,
-    ) { accountPair, subs, txs, hist, matchesPair ->
-      val (account, playerProfile) = accountPair
-      val (localMatches, ownedProfiles) = matchesPair
-      val resolvedAccount =
-        account ?: UserAccount(
-          userId = currentUserId,
-          email = currentUser?.email ?: "",
-          phoneNumber = currentUser?.phoneNumber ?: "",
-          fullName = currentUser?.displayName?.takeIf { it.isNotBlank() }
-            ?: currentUser?.phoneNumber?.takeLast(4)?.let { "Player $it" }
-            ?: "Cricket Fan",
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val authenticatedDashboardFlow: Flow<UiState<WicketXUserDashboard>> =
+    if (currentUserId.isNullOrBlank()) {
+      publicDirectoryFlow.map { (tournaments, teams, players) ->
+        UiState.Success(
+          WicketXUserDashboard.guestDashboard(
+            publicTournaments = tournaments,
+            publicTeams = teams,
+            publicPlayers = players,
+          )
         )
-      val summary = WicketXRepository.resolveStatusSummary(resolvedAccount, subs)
-      val dashboard: UiState<WicketXUserDashboard> =
+      }
+    } else {
+      val uid = currentUserId
+      val accountAndProfileFlow =
+        repository.observeUserAccount(uid).flatMapLatest { account ->
+          val uniqueId = account?.playerUniqueId.orEmpty()
+          val isAdmin = isVerifiedAdmin(account)
+          combine(
+            repository.observePlayerProfile(uniqueId),
+            if (isAdmin) repository.observeModerationReports() else flowOf(emptyList()),
+          ) { profile, reports ->
+            Triple(account, profile, reports)
+          }
+        }
+
+      val matchesAndManagedProfilesFlow =
+        combine(
+          repository.observeLocalMatches(uid),
+          repository.observeOwnedPlayerProfiles(uid),
+        ) { localMatches, ownedProfiles -> localMatches to ownedProfiles }
+
+      val privateBundlesFlow =
+        combine(
+          accountAndProfileFlow,
+          repository.observeSubscriptions(uid),
+          repository.observeTransactions(uid),
+          repository.observeHistory(uid),
+          matchesAndManagedProfilesFlow,
+        ) { accountTriple, subs, txs, hist, matchesPair ->
+          PrivateUserBundle(accountTriple, subs, txs, hist, matchesPair)
+        }
+
+      combine(privateBundlesFlow, publicDirectoryFlow) { priv, pub ->
+        val (account, playerProfile, reports) = priv.accountTriple
+        val (localMatches, ownedProfiles) = priv.matchesPair
+        val (tournaments, teams, players) = pub
+        val resolvedAccount =
+          account ?: UserAccount(
+            userId = uid,
+            email = currentUser?.email ?: "",
+            phoneNumber = currentUser?.phoneNumber ?: "",
+            fullName = currentUser?.displayName?.takeIf { it.isNotBlank() }
+              ?: currentUser?.phoneNumber?.takeLast(4)?.let { "Player $it" }
+              ?: "Cricket Fan",
+          )
+        val summary = WicketXRepository.resolveStatusSummary(resolvedAccount, priv.subs)
+        val role = if (isVerifiedAdmin(resolvedAccount)) AccessRole.ADMIN else AccessRole.USER
         UiState.Success(
           WicketXUserDashboard(
+            accessRole = role,
             account = resolvedAccount,
             playerProfile = playerProfile,
             managedPlayerProfiles = ownedProfiles,
-            subscriptions = subs,
-            transactions = txs,
-            history = hist,
+            publicTournaments = tournaments,
+            publicTeams = teams,
+            publicPlayers = players,
+            moderationReports = reports,
+            subscriptions = priv.subs,
+            transactions = priv.txs,
+            history = priv.hist,
             localMatches = localMatches,
             statusSummary = summary,
           )
         )
-      dashboard
+      }
     }
+
+  private data class PrivateUserBundle(
+    val accountTriple: Triple<UserAccount?, PlayerProfileRecord?, List<ModerationReport>>,
+    val subs: List<UserSubscription>,
+    val txs: List<PaymentTransaction>,
+    val hist: List<SubscriptionHistoryEntry>,
+    val matchesPair: Pair<List<LocalMatchRecord>, List<PlayerProfileRecord>>,
+  )
+
+  val dashboardState: StateFlow<UiState<WicketXUserDashboard>> =
+    authenticatedDashboardFlow
       .catch { error ->
         val firestoreError =
           generateSequence(error) { it.cause }
@@ -203,6 +337,8 @@ class WicketXViewModel(
       if (res.isSuccess) {
         val added = !current.contains(playerName)
         _actionMessage.value = if (added) "Following $playerName" else "Unfollowed $playerName"
+      } else {
+        _actionMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Sign in to follow players"
       }
     }
   }
@@ -214,6 +350,8 @@ class WicketXViewModel(
       if (res.isSuccess) {
         val added = !current.contains(matchId)
         _actionMessage.value = if (added) "Match reminder set" else "Match reminder removed"
+      } else {
+        _actionMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Sign in to set reminders"
       }
     }
   }
@@ -235,7 +373,7 @@ class WicketXViewModel(
 
   fun unpinMatch() {
     val currentPinned = (dashboardState.value as? UiState.Success)?.data?.account?.pinnedMatchId ?: ""
-    if (currentPinned.isEmpty()) return
+    if (currentPinned.isEmpty() || currentUserId.isNullOrBlank()) return
     viewModelScope.launch {
       val res = repository.updatePinnedMatch("")
       if (res.isSuccess) {
@@ -250,6 +388,184 @@ class WicketXViewModel(
       _actionMessage.value =
         if (res.isSuccess) "Alert preferences saved"
         else res.exceptionOrNull()?.localizedMessage ?: "Could not save alerts"
+    }
+  }
+
+  fun updateAccountName(fullName: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.updateUserFullName(fullName)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Account name updated"
+        else res.exceptionOrNull()?.localizedMessage ?: "Could not update name"
+    }
+  }
+
+  fun claimPlayerUniqueId(rawId: String, onCompleted: () -> Unit = {}) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.claimAndLinkPlayerProfile(rawId)
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = { profile ->
+          _actionMessage.value = "Linked Player Profile ${profile.playerUniqueId} to your account"
+          onCompleted()
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not claim Player Unique ID"
+        },
+      )
+    }
+  }
+
+  fun createTournament(
+    name: String,
+    formatTag: String,
+    venue: String,
+    seasonSummary: String,
+    maxTeams: Int,
+    onCreated: () -> Unit = {},
+  ) {
+    val dash = (dashboardState.value as? UiState.Success)?.data ?: return
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.createTournament(
+          name = name,
+          formatTag = formatTag,
+          venue = venue,
+          seasonSummary = seasonSummary,
+          maxTeams = maxTeams,
+          organizerName = dash.account.fullName.ifBlank { "WicketX Organizer" },
+        )
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = {
+          _actionMessage.value = "Tournament \"$name\" published!"
+          onCreated()
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not create tournament"
+        },
+      )
+    }
+  }
+
+  fun updateTournamentStatus(tournamentId: String, status: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.updateTournamentStatus(tournamentId, status)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Tournament status updated to ${status.uppercase()}"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to update tournament"
+    }
+  }
+
+  fun deleteTournament(tournamentId: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.deleteTournament(tournamentId)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Tournament removed"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to delete tournament"
+    }
+  }
+
+  fun createTeam(
+    name: String,
+    shortCode: String,
+    city: String,
+    captainName: String,
+    onCreated: () -> Unit = {},
+  ) {
+    val dash = (dashboardState.value as? UiState.Success)?.data
+    val myPlayerId = dash?.account?.playerUniqueId?.takeIf { it.isNotBlank() }
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.createTeam(
+          name = name,
+          shortCode = shortCode,
+          city = city,
+          captainName = captainName,
+          initialRosterIds = listOfNotNull(myPlayerId),
+        )
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = {
+          _actionMessage.value = "Team \"$name\" created!"
+          onCreated()
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not create team"
+        },
+      )
+    }
+  }
+
+  fun registerTeamInTournament(tournamentId: String, team: TeamRecord) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.registerTeamInTournament(tournamentId, team)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "${team.name} registered in tournament!"
+        else res.exceptionOrNull()?.localizedMessage ?: "Registration failed"
+    }
+  }
+
+  fun submitModerationReport(
+    targetType: String,
+    targetId: String,
+    targetName: String,
+    reason: String,
+  ) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.submitModerationReport(targetType, targetId, targetName, reason)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Report submitted for administrator review"
+        else res.exceptionOrNull()?.localizedMessage ?: "Could not submit report"
+    }
+  }
+
+  fun adminModerateTournament(tournamentId: String, suspend: Boolean, note: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.adminModerateTournament(tournamentId, suspend, note)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) {
+          if (suspend) "Tournament suspended by admin" else "Tournament restored by admin"
+        } else {
+          res.exceptionOrNull()?.localizedMessage ?: "Admin action failed"
+        }
+    }
+  }
+
+  fun adminDeleteTeam(teamId: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.adminDeleteTeam(teamId)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Team removed by administrator"
+        else res.exceptionOrNull()?.localizedMessage ?: "Admin delete failed"
+    }
+  }
+
+  fun adminResolveReport(reportId: String, status: String, note: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.adminResolveModerationReport(reportId, status, note)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Report marked $status"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to update report"
     }
   }
 
@@ -368,11 +684,11 @@ class WicketXViewModel(
   ) {
     viewModelScope.launch {
       _isActionBusy.value = true
-      val res = repository.createAdditionalPlayerProfile(displayName, roleLabel)
+      val res = repository.createAdditionalPlayerProfile(displayName, roleLabel, claimedByCreator = false)
       _isActionBusy.value = false
       res.fold(
         onSuccess = { profile ->
-          _actionMessage.value = "Created Player ID ${profile.playerUniqueId} for ${profile.displayName}"
+          _actionMessage.value = "Created claimable Player ID ${profile.playerUniqueId} for ${profile.displayName}"
           onCreated(profile)
         },
         onFailure = { e ->
@@ -394,6 +710,7 @@ class WicketXViewModel(
   fun createLocalClubMatch(
     title: String = "Metro Titans vs Strikers",
     tournamentName: String = "WicketX Club Cup",
+    tournamentId: String = "",
     venue: String = "Oval Ground 2",
     overs: Int = 20,
     teamA: String = "Metro Titans",
@@ -407,6 +724,7 @@ class WicketXViewModel(
         repository.createLocalMatch(
           matchTitle = title,
           tournamentName = tournamentName,
+          tournamentId = tournamentId,
           venue = venue,
           totalOvers = overs,
           teamAName = teamA,

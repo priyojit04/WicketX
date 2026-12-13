@@ -89,7 +89,7 @@ jobs:
         continue-on-error: true
         run: |
           TEST_ARGS=""
-          for cls in WicketXSubscriptionTest LiveScorePinTest LiveMatchCardDataTest PlayerUniqueIdTest ExampleUnitTest; do
+          for cls in AccessControlTest WicketXSubscriptionTest LiveScorePinTest LiveMatchCardDataTest PlayerUniqueIdTest ExampleUnitTest; do
             if [ -f "app/src/test/java/com/example/${cls}.kt" ]; then
               TEST_ARGS="$TEST_ARGS --tests com.example.${cls}"
             fi

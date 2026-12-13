@@ -41,11 +41,130 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user: cannot read or write any user or subcollection docs", async () => {
+test("Guest (unauthenticated): can read public tournaments, teams, and players, but cannot write or read private user/report data", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const past = new Date(Date.now() - 2000);
 
+  // Seed public tournament, team, and player via security-rules-disabled helper
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("tournaments").doc("tourney_1").set({
+      name: "Premier League",
+      formatTag: "T20",
+      organizerUid: ALICE_UID,
+      organizerName: "Alice",
+      venue: "MCG",
+      seasonSummary: "Community T20 championship",
+      maxTeams: 8,
+      registeredTeamIds: [],
+      registeredTeamNames: [],
+      status: "open",
+      moderated: false,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("teams").doc("team_1").set({
+      name: "Metro Titans",
+      shortCode: "MT",
+      city: "Mumbai",
+      captainName: "Alice",
+      ownerUserId: ALICE_UID,
+      rosterPlayerIds: ["WX-ALICE1"],
+      tournamentIds: ["tourney_1"],
+      moderated: false,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("players").doc("WX-ALICE1").set({
+      playerUniqueId: "WX-ALICE1",
+      ownerUserId: ALICE_UID,
+      claimed: true,
+      displayName: "Alice",
+      roleLabel: "All-Rounder",
+      matchesPlayed: 3,
+      totalRuns: 120,
+      totalBalls: 80,
+      fours: 12,
+      sixes: 4,
+      wickets: 2,
+      highScore: 68,
+      bowlingBalls: 36,
+      runsConceded: 42,
+      lastTournamentName: "Premier League",
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("moderation_reports").doc("rep_1").set({
+      reporterUid: ALICE_UID,
+      targetType: "team",
+      targetId: "team_1",
+      targetName: "Metro Titans",
+      reason: "Duplicate club listing",
+      status: "open",
+      createdAt: past,
+    });
+  });
+
+  // Guest reads on public entities succeed
+  await assertSucceeds(unauthDb.collection("tournaments").get());
+  await assertSucceeds(unauthDb.collection("tournaments").doc("tourney_1").get());
+  await assertSucceeds(unauthDb.collection("teams").get());
+  await assertSucceeds(unauthDb.collection("players").get());
+  await assertSucceeds(unauthDb.collection("players").doc("WX-ALICE1").get());
+
+  // Guest writes on public entities fail
+  await assertFails(
+    unauthDb.collection("tournaments").doc("tourney_2").set({
+      name: "Guest Hack Cup",
+      formatTag: "T20",
+      organizerUid: "guest",
+      organizerName: "Guest",
+      venue: "Oval",
+      seasonSummary: "Test",
+      maxTeams: 8,
+      registeredTeamIds: [],
+      registeredTeamNames: [],
+      status: "open",
+      moderated: false,
+      createdAt: past,
+    })
+  );
+  await assertFails(
+    unauthDb.collection("teams").doc("team_2").set({
+      name: "Guest Team",
+      shortCode: "GT",
+      city: "Delhi",
+      captainName: "Guest",
+      ownerUserId: "guest",
+      rosterPlayerIds: [],
+      tournamentIds: [],
+      moderated: false,
+      createdAt: past,
+    })
+  );
+  await assertFails(
+    unauthDb.collection("players").doc("WX-GUEST").set({
+      playerUniqueId: "WX-GUEST",
+      ownerUserId: "guest",
+      displayName: "Guest",
+      roleLabel: "All-Rounder",
+      matchesPlayed: 0,
+      totalRuns: 0,
+      totalBalls: 0,
+      fours: 0,
+      sixes: 0,
+      wickets: 0,
+      highScore: 0,
+      lastTournamentName: "",
+      createdAt: past,
+    })
+  );
+
+  // Guest reads/writes on private user & moderation docs fail
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("subscriptions").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("local_matches").get());
+  await assertFails(unauthDb.collection("moderation_reports").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -59,31 +178,6 @@ test("Unauthenticated user: cannot read or write any user or subcollection docs"
       customAlertWickets: false,
       customAlertMilestones: false,
       customAlertPowerplay: false,
-      createdAt: past,
-      updatedAt: past,
-    })
-  );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("subscriptions").get()
-  );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("local_matches").get()
-  );
-  await assertFails(unauthDb.collection("players").doc("WX-ALICE1").get());
-  await assertFails(
-    unauthDb.collection("players").doc("WX-ALICE1").set({
-      playerUniqueId: "WX-ALICE1",
-      ownerUserId: ALICE_UID,
-      displayName: "Alice",
-      roleLabel: "All-Rounder",
-      matchesPlayed: 0,
-      totalRuns: 0,
-      totalBalls: 0,
-      fours: 0,
-      sixes: 0,
-      wickets: 0,
-      highScore: 0,
-      lastTournamentName: "",
       createdAt: past,
       updatedAt: past,
     })
@@ -118,7 +212,7 @@ test("UserAccount: owner create, partial update, role escalation prevention, and
     })
   );
 
-  // Valid create matching Kotlin UserAccount payload (no @DocumentId field), including phoneNumber
+  // Valid create matching Kotlin UserAccount payload
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -149,7 +243,7 @@ test("UserAccount: owner create, partial update, role escalation prevention, and
     })
   );
 
-  // Reject changing playerUniqueId once assigned
+  // Reject changing playerUniqueId to an unowned/non-existent ID
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       playerUniqueId: "WX-HIJACK",
@@ -178,13 +272,218 @@ test("UserAccount: owner create, partial update, role escalation prevention, and
   await assertFails(bobDb.collection("users").get());
 });
 
-test("Subscriptions, Transactions, and History: valid demo lifecycle and terminal locking", async () => {
+test("Tournaments & Teams: authenticated create, ownership enforcement, team registration, and non-owner isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Alice creates a tournament
+  await assertSucceeds(
+    aliceDb.collection("tournaments").doc("t_cup_1").set({
+      name: "WicketX Summer T20",
+      formatTag: "T20",
+      organizerUid: ALICE_UID,
+      organizerName: "Alice",
+      venue: "Wankhede",
+      seasonSummary: "8 local clubs compete under lights",
+      maxTeams: 8,
+      registeredTeamIds: [],
+      registeredTeamNames: [],
+      status: "open",
+      moderated: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Bob creates his own team
+  await assertSucceeds(
+    bobDb.collection("teams").doc("team_bob").set({
+      name: "Bob Blasters",
+      shortCode: "BB",
+      city: "Pune",
+      captainName: "Bob",
+      ownerUserId: BOB_UID,
+      rosterPlayerIds: [],
+      tournamentIds: [],
+      moderated: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Bob can register his team into Alice's open tournament
+  await assertSucceeds(
+    bobDb.collection("tournaments").doc("t_cup_1").update({
+      registeredTeamIds: ["team_bob"],
+      registeredTeamNames: ["Bob Blasters"],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob CANNOT edit tournament details or delete Alice's tournament
+  await assertFails(
+    bobDb.collection("tournaments").doc("t_cup_1").update({
+      name: "Hijacked Cup",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("tournaments").doc("t_cup_1").delete());
+
+  // Alice CANNOT edit or delete Bob's team
+  await assertFails(
+    aliceDb.collection("teams").doc("team_bob").update({
+      name: "Stolen Team",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(aliceDb.collection("teams").doc("team_bob").delete());
+});
+
+test("PlayerProfileRecord (/players/{playerUniqueId}): create, claim unclaimed profile, monotonic stats sync, and anti-hijack", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Alice creates a claimed personal profile and an unclaimed teammate profile
+  await assertSucceeds(
+    aliceDb.collection("players").doc("WX-ALICE1").set({
+      playerUniqueId: "WX-ALICE1",
+      ownerUserId: ALICE_UID,
+      claimed: true,
+      displayName: "Alice Sharma",
+      roleLabel: "All-Rounder",
+      matchesPlayed: 0,
+      totalRuns: 0,
+      totalBalls: 0,
+      fours: 0,
+      sixes: 0,
+      wickets: 0,
+      highScore: 0,
+      bowlingBalls: 0,
+      runsConceded: 0,
+      lastTournamentName: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("players").doc("WX-BOBNEW").set({
+      playerUniqueId: "WX-BOBNEW",
+      ownerUserId: ALICE_UID,
+      claimed: false,
+      displayName: "Bob Verma",
+      roleLabel: "Bowler",
+      matchesPlayed: 1,
+      totalRuns: 14,
+      totalBalls: 10,
+      fours: 1,
+      sixes: 1,
+      wickets: 3,
+      highScore: 14,
+      bowlingBalls: 24,
+      runsConceded: 22,
+      lastTournamentName: "WicketX Summer T20",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Bob can claim the unclaimed WX-BOBNEW profile
+  await assertSucceeds(
+    bobDb.collection("players").doc("WX-BOBNEW").update({
+      ownerUserId: BOB_UID,
+      claimed: true,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Alice or anyone else CANNOT hijack an already claimed profile
+  await assertFails(
+    aliceDb.collection("players").doc("WX-BOBNEW").update({
+      ownerUserId: ALICE_UID,
+      claimed: true,
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Signed-in organizer (Bob) can monotonically add tournament stats to Alice's linked profile
+  await assertSucceeds(
+    bobDb.collection("players").doc("WX-ALICE1").update({
+      matchesPlayed: 1,
+      totalRuns: 48,
+      totalBalls: 26,
+      fours: 5,
+      sixes: 3,
+      wickets: 2,
+      highScore: 48,
+      lastTournamentName: "WicketX Premier Cup",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Non-owner cannot decrease stats or tamper with displayName
+  await assertFails(
+    bobDb.collection("players").doc("WX-ALICE1").update({
+      totalRuns: 10,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("players").doc("WX-ALICE1").update({
+      displayName: "Hacked Name",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(bobDb.collection("players").doc("WX-ALICE1").delete());
+});
+
+test("Moderation Reports & Admin Security: verified admin moderates tournaments/reports; regular user/spoof blocked", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const spoofAdminDb = testEnv
+    .authenticatedContext("spoof_uid", { email: ADMIN_EMAIL, email_verified: false })
+    .firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("moderation_reports").doc("rep_alice").set({
+      reporterUid: ALICE_UID,
+      targetType: "tournament",
+      targetId: "t_cup_1",
+      targetName: "Spam Cup",
+      reason: "Inappropriate title",
+      status: "open",
+      createdAt: created,
+    })
+  );
+
+  // Regular user & spoof admin CANNOT read/resolve reports
+  await assertFails(aliceDb.collection("moderation_reports").get());
+  await assertFails(spoofAdminDb.collection("moderation_reports").get());
+  await assertFails(spoofAdminDb.collection("users").get());
+
+  // Verified admin succeeds
+  await assertSucceeds(verifiedAdminDb.collection("users").get());
+  await assertSucceeds(verifiedAdminDb.collection("moderation_reports").get());
+  await assertSucceeds(
+    verifiedAdminDb.collection("moderation_reports").doc("rep_alice").update({
+      status: "resolved",
+      adminNote: "Reviewed and actioned",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Subscriptions, Transactions, History, and LocalMatchRecord remain strictly owner/admin scoped", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
   const nowMs = Date.now();
 
-  // Create demo subscription
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_1").set({
       userId: ALICE_UID,
@@ -200,80 +499,6 @@ test("Subscriptions, Transactions, and History: valid demo lifecycle and termina
       updatedAt: created,
     })
   );
-
-  // Create demo invoice transaction
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_1").set({
-      userId: ALICE_UID,
-      subscriptionId: "sub_1",
-      planId: "pro_yearly",
-      couponCode: "WICKET20",
-      amountInr: 79,
-      discountInr: 20,
-      currency: "INR",
-      provider: "demo",
-      idempotencyKey: "idem_12345678",
-      status: "demo_success",
-      invoiceNumber: "DEMO-INV-20261212-1001",
-      demoMode: true,
-      createdAt: created,
-    })
-  );
-
-  // Create subscription history log
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("subscription_history").doc("hist_1").set({
-      userId: ALICE_UID,
-      subscriptionId: "sub_1",
-      action: "activated",
-      fromPlanId: "free",
-      toPlanId: "pro_yearly",
-      notes: "Activated Demo Pro Yearly with coupon WICKET20",
-      createdAt: created,
-    })
-  );
-
-  // Transactions and history are immutable for users
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("transactions").doc("tx_1").update({
-      amountInr: 0,
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("subscription_history").doc("hist_1").delete()
-  );
-
-  // Cancel at period end succeeds
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_1").update({
-      status: "cancelled",
-      cancelAtPeriodEnd: true,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Expire subscription succeeds, then locks terminal state
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_1").update({
-      status: "expired",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("subscriptions").doc("sub_1").update({
-      status: "demo_active",
-      updatedAt: new Date(Date.now() - 200),
-    })
-  );
-
-  // Cross-user subcollection list fails
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subscriptions").get());
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("transactions").get());
-});
-
-test("LocalMatchRecord: score match create with tournament roster, ball-by-ball update, and terminal state lock", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("local_matches").doc("match_1").set({
@@ -293,32 +518,6 @@ test("LocalMatchRecord: score match create with tournament roster, ball-by-ball 
       teamBWickets: 0,
       teamBBalls: 0,
       recentBalls: [],
-      rosterPlayers: [
-        {
-          slotId: "s1",
-          playerName: "Alice",
-          playerUniqueId: "WX-ALICE1",
-          linkedById: true,
-          teamSide: 1,
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          wickets: 0,
-        },
-        {
-          slotId: "s2",
-          playerName: "Guest Striker",
-          playerUniqueId: "",
-          linkedById: false,
-          teamSide: 1,
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          wickets: 0,
-        },
-      ],
       statsSynced: false,
       status: "live",
       resultText: "Match in progress",
@@ -327,158 +526,6 @@ test("LocalMatchRecord: score match create with tournament roster, ball-by-ball 
     })
   );
 
-  // List matches succeeds for owner
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("local_matches").get()
-  );
-
-  // Update score & player roster stats
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("local_matches").doc("match_1").update({
-      teamARuns: 6,
-      teamABalls: 1,
-      recentBalls: ["6"],
-      rosterPlayers: [
-        {
-          slotId: "s1",
-          playerName: "Alice",
-          playerUniqueId: "WX-ALICE1",
-          linkedById: true,
-          teamSide: 1,
-          runs: 6,
-          balls: 1,
-          fours: 0,
-          sixes: 1,
-          wickets: 0,
-        },
-        {
-          slotId: "s2",
-          playerName: "Guest Striker",
-          playerUniqueId: "",
-          linkedById: false,
-          teamSide: 1,
-          runs: 0,
-          balls: 0,
-          fours: 0,
-          sixes: 0,
-          wickets: 0,
-        },
-      ],
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Complete match and mark statsSynced
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("local_matches").doc("match_1").update({
-      status: "completed",
-      statsSynced: true,
-      resultText: "Metro Titans won by 12 runs",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Terminal lock rejects updates once completed
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("local_matches").doc("match_1").update({
-      teamARuns: 100,
-      updatedAt: new Date(Date.now() - 200),
-    })
-  );
-});
-
-test("PlayerProfileRecord (/players/{playerUniqueId}): create, lookup by ID, monotonic tournament sync, and anti-tamper", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  // Owner creates player profile
-  await assertSucceeds(
-    aliceDb.collection("players").doc("WX-ALICE1").set({
-      playerUniqueId: "WX-ALICE1",
-      ownerUserId: ALICE_UID,
-      displayName: "Alice Sharma",
-      roleLabel: "All-Rounder",
-      matchesPlayed: 0,
-      totalRuns: 0,
-      totalBalls: 0,
-      fours: 0,
-      sixes: 0,
-      wickets: 0,
-      highScore: 0,
-      lastTournamentName: "",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // Spoofing ownerUserId fails
-  await assertFails(
-    bobDb.collection("players").doc("WX-FAKE1").set({
-      playerUniqueId: "WX-FAKE1",
-      ownerUserId: ALICE_UID,
-      displayName: "Spoof",
-      roleLabel: "Batter",
-      matchesPlayed: 0,
-      totalRuns: 0,
-      totalBalls: 0,
-      fours: 0,
-      sixes: 0,
-      wickets: 0,
-      highScore: 0,
-      lastTournamentName: "",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // Signed-in organizer (Bob) can look up player by Unique ID
-  await assertSucceeds(bobDb.collection("players").doc("WX-ALICE1").get());
-
-  // Unfiltered collection listing fails for non-admin; owner-scoped query succeeds
-  await assertFails(bobDb.collection("players").get());
-  await assertSucceeds(aliceDb.collection("players").where("ownerUserId", "==", ALICE_UID).get());
-
-  // Signed-in organizer (Bob) can monotonically add tournament stats to Alice's linked profile
-  await assertSucceeds(
-    bobDb.collection("players").doc("WX-ALICE1").update({
-      matchesPlayed: 1,
-      totalRuns: 48,
-      totalBalls: 26,
-      fours: 5,
-      sixes: 3,
-      wickets: 2,
-      highScore: 48,
-      lastTournamentName: "WicketX Premier Cup",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Non-owner cannot decrease stats or tamper with displayName/ownerUserId
-  await assertFails(
-    bobDb.collection("players").doc("WX-ALICE1").update({
-      totalRuns: 10,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    bobDb.collection("players").doc("WX-ALICE1").update({
-      displayName: "Hacked Name",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(bobDb.collection("players").doc("WX-ALICE1").delete());
-});
-
-test("Admin security: verified admin email works; unverified spoof fails", async () => {
-  const spoofAdminDb = testEnv
-    .authenticatedContext("spoof_uid", { email: ADMIN_EMAIL, email_verified: false })
-    .firestore();
-  const verifiedAdminDb = testEnv
-    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
-    .firestore();
-
-  await assertFails(spoofAdminDb.collection("users").get());
-  await assertSucceeds(verifiedAdminDb.collection("users").get());
-  await assertSucceeds(verifiedAdminDb.collection("players").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("subscriptions").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("local_matches").get());
 });

@@ -19,9 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
@@ -58,6 +62,8 @@ import com.example.data.model.CricketMatch
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.NewsArticle
 import com.example.data.model.PlayerProfile
+import com.example.data.model.PlayerProfileRecord
+import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.MatchCard
 import com.example.ui.theme.WicketXScoreTypography
@@ -65,11 +71,105 @@ import com.example.ui.theme.WicketXThemeTokens
 import com.example.ui.viewmodel.WicketXUserDashboard
 
 @Composable
+fun SignInRequiredDialog(
+  actionLabel: String?,
+  onSignIn: () -> Unit,
+  onCreateAccount: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val colors = WicketXThemeTokens.colors
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = colors.surfaceContainer,
+    icon = {
+      Icon(
+        imageVector = Icons.Filled.Lock,
+        contentDescription = null,
+        tint = colors.neonGreen,
+        modifier = Modifier.size(28.dp),
+      )
+    },
+    title = {
+      Text(
+        text = stringResource(id = R.string.auth_prompt_title),
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.testTag("auth_prompt_title"),
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!actionLabel.isNullOrBlank()) {
+          Surface(
+            color = colors.primaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "Action requires account: $actionLabel",
+              style = MaterialTheme.typography.labelLarge,
+              color = colors.neonGreen,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+          }
+        }
+        Text(
+          text = stringResource(id = R.string.auth_prompt_message),
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurfaceVariant,
+        )
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = onSignIn,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_prompt_sign_in_button"),
+          ) {
+            Text(
+              text = stringResource(id = R.string.auth_prompt_sign_in),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          OutlinedButton(
+            onClick = onCreateAccount,
+            border = BorderStroke(1.dp, colors.neonGreen),
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_prompt_create_account_button"),
+          ) {
+            Text(
+              text = stringResource(id = R.string.auth_prompt_create_account),
+              style = MaterialTheme.typography.titleSmall,
+              color = colors.neonGreen,
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("auth_prompt_dismiss_button"),
+      ) {
+        Text("Keep Exploring as Guest", color = colors.onSurfaceVariant)
+      }
+    },
+  )
+}
+
+@Composable
 fun SearchModalScreen(
   query: String,
   onQueryChange: (String) -> Unit,
   dashboard: WicketXUserDashboard,
   onOpenMatch: (CricketMatch) -> Unit,
+  onToggleReminder: (String) -> Unit = {},
+  onScoreClubMatch: () -> Unit = {},
+  onOpenTournament: (TournamentRecord) -> Unit = {},
   onOpenPlayer: (PlayerProfile) -> Unit,
   onOpenArticle: (NewsArticle) -> Unit,
   onBack: () -> Unit,
@@ -77,6 +177,34 @@ fun SearchModalScreen(
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
   val q = query.trim().lowercase()
+  var inspectedPublicPlayer by remember { mutableStateOf<PlayerProfileRecord?>(null) }
+
+  if (inspectedPublicPlayer != null) {
+    val p = inspectedPublicPlayer!!
+    AlertDialog(
+      onDismissRequest = { inspectedPublicPlayer = null },
+      containerColor = colors.surfaceContainer,
+      title = {
+        Column {
+          Text(p.displayName, color = MaterialTheme.colorScheme.onSurface)
+          Text("${p.playerUniqueId} · ${p.roleLabel}", style = MaterialTheme.typography.labelLarge, color = colors.neonGreen)
+        }
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Matches: ${p.matchesPlayed} · Runs: ${p.totalRuns} · High: ${p.highScore}", style = WicketXScoreTypography.ScoreSm)
+          Text("Avg: ${p.averageDisplay()} · SR: ${p.strikeRateDisplay()} · 4s/6s: ${p.fours}/${p.sixes}", style = WicketXScoreTypography.ScoreSm)
+          Text("Wickets: ${p.wickets} · Bowling Economy: ${p.bowlingEconomyDisplay()}", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
+          if (p.lastTournamentName.isNotBlank()) {
+            Text("Last Tournament: ${p.lastTournamentName}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { inspectedPublicPlayer = null }) { Text("Close", color = colors.neonGreen) }
+      },
+    )
+  }
 
   val matchedFixtures =
     CricketCatalogData.matches.filter {
@@ -85,6 +213,29 @@ fun SearchModalScreen(
         it.teamA.name.lowercase().contains(q) ||
         it.teamB.name.lowercase().contains(q) ||
         it.seriesName.lowercase().contains(q)
+    }
+  val matchedTournaments =
+    dashboard.publicTournaments.filter {
+      q.isEmpty() ||
+        it.name.lowercase().contains(q) ||
+        it.formatTag.lowercase().contains(q) ||
+        it.venue.lowercase().contains(q) ||
+        it.organizerName.lowercase().contains(q)
+    }
+  val matchedTeams =
+    dashboard.publicTeams.filter {
+      q.isEmpty() ||
+        it.name.lowercase().contains(q) ||
+        it.shortCode.lowercase().contains(q) ||
+        it.city.lowercase().contains(q) ||
+        it.captainName.lowercase().contains(q)
+    }
+  val matchedPublicPlayers =
+    dashboard.publicPlayers.filter {
+      q.isEmpty() ||
+        it.displayName.lowercase().contains(q) ||
+        it.playerUniqueId.lowercase().contains(q) ||
+        it.roleLabel.lowercase().contains(q)
     }
   val matchedPlayers =
     CricketCatalogData.trendingPlayers.filter {
@@ -103,13 +254,13 @@ fun SearchModalScreen(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          IconButton(onClick = onBack, modifier = Modifier.size(44.dp).testTag("search_back_button")) {
+          IconButton(onClick = onBack, modifier = Modifier.size(48.dp).testTag("search_back_button")) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(id = R.string.cd_back), tint = MaterialTheme.colorScheme.onSurface)
           }
           OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Search matches, teams, players, news...") },
+            placeholder = { Text("Search tournaments, teams, players, matches...") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("search_query_input"),
@@ -122,6 +273,109 @@ fun SearchModalScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        if (matchedTournaments.isNotEmpty()) {
+          item { Text("Public Tournaments", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
+          items(matchedTournaments, key = { "search_t_${it.id}" }) { tournament ->
+            Card(
+              onClick = { onOpenTournament(tournament) },
+              modifier = Modifier.fillMaxWidth().testTag("search_tournament_${tournament.id}"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.neonGreen)
+                  Column {
+                    Text(tournament.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                      text = "${tournament.formatTag} · ${tournament.venue.ifBlank { "Open Venue" }} · ${tournament.registeredTeamIds.size}/${tournament.maxTeams} Teams",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                  }
+                }
+                Text(tournament.status.uppercase(), style = MaterialTheme.typography.labelSmall, color = colors.neonGreen)
+              }
+            }
+          }
+        }
+        if (matchedTeams.isNotEmpty()) {
+          item { Text("Public Teams", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
+          items(matchedTeams, key = { "search_team_${it.id}" }) { team ->
+            Card(
+              onClick = {
+                val firstTournament = dashboard.publicTournaments.firstOrNull { team.tournamentIds.contains(it.id) }
+                if (firstTournament != null) {
+                  onOpenTournament(firstTournament)
+                }
+              },
+              modifier = Modifier.fillMaxWidth(),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.neonGreen)
+                  Column {
+                    Text("${team.name} (${team.shortCode})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                      text = "${team.city.ifBlank { "Club Side" }} · Capt: ${team.captainName.ifBlank { "TBA" }}",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                  }
+                }
+                Text("${team.rosterPlayerIds.size} IDs", style = MaterialTheme.typography.labelSmall, color = colors.neonGreen)
+              }
+            }
+          }
+        }
+        if (matchedPublicPlayers.isNotEmpty()) {
+          item { Text("Registered Player Profiles", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
+          items(matchedPublicPlayers, key = { "search_pub_p_${it.playerUniqueId}" }) { profile ->
+            Card(
+              onClick = { inspectedPublicPlayer = profile },
+              modifier = Modifier.fillMaxWidth(),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(Icons.Filled.Badge, contentDescription = null, tint = colors.neonGreen)
+                  Column {
+                    Text(profile.displayName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("${profile.playerUniqueId} · ${profile.roleLabel}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                  }
+                }
+                Text("${profile.totalRuns}R · ${profile.wickets}W", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
+              }
+            }
+          }
+        }
         if (matchedFixtures.isNotEmpty()) {
           item { Text("Matches", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
           items(matchedFixtures, key = { "search_${it.id}" }) { match ->
@@ -129,13 +383,13 @@ fun SearchModalScreen(
               match = match,
               isReminded = dashboard.account.reminderMatchIds.contains(match.id),
               onOpenCentre = onOpenMatch,
-              onToggleReminder = {},
-              onScoreClubMatch = {},
+              onToggleReminder = onToggleReminder,
+              onScoreClubMatch = onScoreClubMatch,
             )
           }
         }
         if (matchedPlayers.isNotEmpty()) {
-          item { Text("Players", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
+          item { Text("Featured Stars", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
           items(matchedPlayers, key = { "search_p_${it.id}" }) { player ->
             Card(
               onClick = { onOpenPlayer(player) },
@@ -161,6 +415,29 @@ fun SearchModalScreen(
           item { Text("News", style = MaterialTheme.typography.titleLarge, color = colors.neonGreen) }
           items(matchedNews, key = { "search_n_${it.id}" }) { article ->
             NewsHeadlineCard(article = article, onClick = { onOpenArticle(article) })
+          }
+        }
+        if (
+          matchedTournaments.isEmpty() &&
+          matchedTeams.isEmpty() &&
+          matchedPublicPlayers.isEmpty() &&
+          matchedFixtures.isEmpty() &&
+          matchedPlayers.isEmpty() &&
+          matchedNews.isEmpty()
+        ) {
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Text(
+                text = "No tournaments, teams, players, or matches found for \"$query\".",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
           }
         }
       }

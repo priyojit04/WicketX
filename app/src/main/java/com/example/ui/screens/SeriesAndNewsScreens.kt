@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,15 +13,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.SportsCricket
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -28,11 +36,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,15 +58,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.NewsArticle
+import com.example.data.model.TeamRecord
+import com.example.data.model.TournamentRecord
 import com.example.data.repository.CricketCatalogData
 import com.example.ui.components.TeamCrestBadge
 import com.example.ui.theme.WicketXScoreTypography
 import com.example.ui.theme.WicketXThemeTokens
+import com.example.ui.viewmodel.WicketXUserDashboard
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SeriesTabScreen(
+  dashboard: WicketXUserDashboard,
   initialSeriesId: String?,
-  onPlayTournamentMatch: (tournamentName: String) -> Unit = {},
+  isBusy: Boolean = false,
+  openCreateTournamentRequest: Boolean = false,
+  onConsumeCreateTournamentRequest: () -> Unit = {},
+  openCreateTeamRequest: Boolean = false,
+  onConsumeCreateTeamRequest: () -> Unit = {},
+  pendingRegisterTournamentId: String? = null,
+  onConsumePendingRegisterTournament: () -> Unit = {},
+  onAttemptCreateTournament: () -> Unit = {},
+  onAttemptCreateTeam: () -> Unit = {},
+  onAttemptRegisterTeam: (String) -> Unit = {},
+  onAttemptReportTournament: (TournamentRecord, () -> Unit) -> Unit = { _, openDialog -> openDialog() },
+  onSubmitReport: (TournamentRecord, String) -> Unit = { _, _ -> },
+  onCreateTournament: (name: String, formatTag: String, venue: String, summary: String, maxTeams: Int) -> Unit = { _, _, _, _, _ -> },
+  onUpdateTournamentStatus: (tournamentId: String, status: String) -> Unit = { _, _ -> },
+  onDeleteTournament: (tournamentId: String) -> Unit = {},
+  onCreateTeam: (name: String, shortCode: String, city: String, captainName: String) -> Unit = { _, _, _, _ -> },
+  onRegisterTeamInTournament: (tournamentId: String, team: TeamRecord) -> Unit = { _, _ -> },
+  onPlayTournamentMatch: (tournamentName: String, tournamentId: String) -> Unit = { _, _ -> },
 ) {
   val colors = WicketXThemeTokens.colors
   var selectedId by remember(initialSeriesId) {
@@ -61,6 +97,311 @@ fun SeriesTabScreen(
   val activeSeries =
     CricketCatalogData.seriesList.firstOrNull { it.id == selectedId }
       ?: CricketCatalogData.seriesList.first()
+
+  var showCreateTournamentDialog by remember { mutableStateOf(false) }
+  var showCreateTeamDialog by remember { mutableStateOf(false) }
+  var registerTargetTournament by remember { mutableStateOf<TournamentRecord?>(null) }
+  var reportTargetTournament by remember { mutableStateOf<TournamentRecord?>(null) }
+
+  LaunchedEffect(openCreateTournamentRequest) {
+    if (openCreateTournamentRequest && !dashboard.isGuest) {
+      showCreateTournamentDialog = true
+      onConsumeCreateTournamentRequest()
+    }
+  }
+
+  LaunchedEffect(openCreateTeamRequest) {
+    if (openCreateTeamRequest && !dashboard.isGuest) {
+      showCreateTeamDialog = true
+      onConsumeCreateTeamRequest()
+    }
+  }
+
+  LaunchedEffect(pendingRegisterTournamentId, dashboard.publicTournaments) {
+    val targetId = pendingRegisterTournamentId
+    if (!targetId.isNullOrBlank() && !dashboard.isGuest) {
+      val match = dashboard.publicTournaments.firstOrNull { it.id == targetId }
+      if (match != null) {
+        registerTargetTournament = match
+      }
+      onConsumePendingRegisterTournament()
+    }
+  }
+
+  if (showCreateTournamentDialog) {
+    var tName by remember { mutableStateOf("") }
+    var tFormat by remember { mutableStateOf("T20") }
+    var tVenue by remember { mutableStateOf("") }
+    var tSummary by remember { mutableStateOf("") }
+    var tMaxTeams by remember { mutableIntStateOf(8) }
+
+    AlertDialog(
+      onDismissRequest = { showCreateTournamentDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Create Public Tournament", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = tName,
+            onValueChange = { tName = it },
+            label = { Text("Tournament Name") },
+            placeholder = { Text("Dhaka Premier Club Cup") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("create_tournament_name_input"),
+          )
+          OutlinedTextField(
+            value = tVenue,
+            onValueChange = { tVenue = it },
+            label = { Text("City / Ground") },
+            placeholder = { Text("Mirpur Oval") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("create_tournament_venue_input"),
+          )
+          OutlinedTextField(
+            value = tSummary,
+            onValueChange = { tSummary = it },
+            label = { Text("Tournament Notes (Optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          Text("Format", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("T20", "T10", "ODI", "TEST").forEach { fmt ->
+              FilterChip(
+                selected = tFormat == fmt,
+                onClick = { tFormat = fmt },
+                label = { Text(fmt) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.neonGreen,
+                    selectedLabelColor = colors.onNeonGreen,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+              )
+            }
+          }
+          Text("Max Teams", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(4, 8, 12, 16).forEach { count ->
+              FilterChip(
+                selected = tMaxTeams == count,
+                onClick = { tMaxTeams = count },
+                label = { Text("$count Teams") },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.neonGreen,
+                    selectedLabelColor = colors.onNeonGreen,
+                    containerColor = colors.pitchBlack,
+                    labelColor = colors.onSurfaceVariant,
+                  ),
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (tName.trim().length >= 3) {
+              onCreateTournament(tName.trim(), tFormat, tVenue.trim(), tSummary.trim(), tMaxTeams)
+              showCreateTournamentDialog = false
+            }
+          },
+          enabled = !isBusy && tName.trim().length >= 3,
+          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_create_tournament_button"),
+        ) {
+          Text("Publish")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCreateTournamentDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showCreateTeamDialog) {
+    var teamName by remember { mutableStateOf("") }
+    var shortCode by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf("") }
+    var captainName by remember { mutableStateOf(dashboard.account.fullName) }
+
+    AlertDialog(
+      onDismissRequest = { showCreateTeamDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Create Cricket Team", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = teamName,
+            onValueChange = { teamName = it },
+            label = { Text("Team Name") },
+            placeholder = { Text("Bengal Tigers XI") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("create_team_name_input"),
+          )
+          OutlinedTextField(
+            value = shortCode,
+            onValueChange = { shortCode = it.uppercase().take(4) },
+            label = { Text("Short Code (2-4 letters)") },
+            placeholder = { Text("BTX") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("create_team_code_input"),
+          )
+          OutlinedTextField(
+            value = city,
+            onValueChange = { city = it },
+            label = { Text("Home City / Club") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = captainName,
+            onValueChange = { captainName = it },
+            label = { Text("Captain Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (teamName.trim().length >= 2) {
+              onCreateTeam(
+                teamName.trim(),
+                shortCode.trim().ifBlank { teamName.trim().take(3).uppercase() },
+                city.trim(),
+                captainName.trim(),
+              )
+              showCreateTeamDialog = false
+            }
+          },
+          enabled = !isBusy && teamName.trim().length >= 2,
+          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_create_team_button"),
+        ) {
+          Text("Create Team")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCreateTeamDialog = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  val regTarget = registerTargetTournament
+  if (regTarget != null) {
+    val ownedTeams = dashboard.publicTeams.filter { dashboard.canManageTeam(it) }
+    AlertDialog(
+      onDismissRequest = { registerTargetTournament = null },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Register Team in ${regTarget.name}", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (ownedTeams.isEmpty()) {
+            Text(
+              text = "You have not created a team yet. Create your cricket team first, then register it into this tournament.",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+            Button(
+              onClick = {
+                registerTargetTournament = null
+                showCreateTeamDialog = true
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Create Team Now")
+            }
+          } else {
+            ownedTeams.forEach { team ->
+              val alreadyJoined = regTarget.registeredTeamIds.contains(team.id)
+              Card(
+                colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+                border = BorderStroke(1.dp, if (alreadyJoined) colors.neonGreen else colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${team.name} (${team.shortCode})", style = MaterialTheme.typography.titleSmall)
+                    Text(team.city.ifBlank { "Club Side" }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                  }
+                  if (alreadyJoined) {
+                    Text("Joined", style = MaterialTheme.typography.labelLarge, color = colors.neonGreen)
+                  } else {
+                    Button(
+                      onClick = {
+                        onRegisterTeamInTournament(regTarget.id, team)
+                        registerTargetTournament = null
+                      },
+                      enabled = !isBusy,
+                      colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                    ) {
+                      Text("Join")
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { registerTargetTournament = null }) { Text("Close") }
+      },
+    )
+  }
+
+  val repTarget = reportTargetTournament
+  if (repTarget != null) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { reportTargetTournament = null },
+      containerColor = colors.surfaceContainer,
+      title = { Text("Report ${repTarget.name}", color = MaterialTheme.colorScheme.onSurface) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Flag inappropriate content or spam for administrator moderation.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+          )
+          OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = { Text("Reason") },
+            placeholder = { Text("Duplicate or inappropriate tournament name") },
+            modifier = Modifier.fillMaxWidth().testTag("report_reason_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (reason.trim().length >= 4) {
+              onSubmitReport(repTarget, reason.trim())
+              reportTargetTournament = null
+            }
+          },
+          enabled = !isBusy && reason.trim().length >= 4,
+          colors = ButtonDefaults.buttonColors(containerColor = colors.warning, contentColor = colors.pitchBlack),
+          modifier = Modifier.testTag("confirm_submit_report_button"),
+        ) {
+          Text("Submit Report")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { reportTargetTournament = null }) { Text("Cancel") }
+      },
+    )
+  }
 
   Box(
     modifier = Modifier.fillMaxSize(),
@@ -152,7 +493,7 @@ fun SeriesTabScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Button(
-              onClick = { onPlayTournamentMatch(activeSeries.name) },
+              onClick = { onPlayTournamentMatch(activeSeries.name, activeSeries.id) },
               colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
               modifier = Modifier.fillMaxWidth().height(48.dp).testTag("series_play_tournament_button"),
             ) {
@@ -212,6 +553,210 @@ fun SeriesTabScreen(
                 Text(row.nrr, style = WicketXScoreTypography.ScoreSm, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1.0f))
               }
               HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+            }
+          }
+        }
+      }
+
+      // Community Public Tournaments & Club Organizer Actions
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = colors.neonGreen)
+              Text(
+                text = "Community Tournaments (${dashboard.publicTournaments.size})",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Button(
+              onClick = onAttemptCreateTournament,
+              colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("create_tournament_button"),
+            ) {
+              Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Create Tournament", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+              onClick = onAttemptCreateTeam,
+              border = BorderStroke(1.dp, colors.neonGreen),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("create_team_button"),
+            ) {
+              Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Create Team", color = colors.neonGreen)
+            }
+          }
+        }
+      }
+
+      if (dashboard.publicTournaments.isEmpty()) {
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+          ) {
+            Text(
+              text = "No community tournaments published yet. Sign in and tap Create Tournament to host the first cup!",
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.onSurfaceVariant,
+              modifier = Modifier.padding(16.dp),
+            )
+          }
+        }
+      } else {
+        items(dashboard.publicTournaments, key = { "pub_tourn_${it.id}" }) { tournament ->
+          val canManage = dashboard.canManageTournament(tournament)
+          val isSuspended = tournament.moderated || tournament.status == "suspended"
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("public_tournament_card_${tournament.id}"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, if (isSuspended) colors.warning else colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(tournament.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                  Text(
+                    text = "${tournament.formatTag} · ${tournament.venue.ifBlank { "Open Ground" }} · Host: ${tournament.organizerName.ifBlank { "WicketX Member" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                  )
+                }
+                Surface(
+                  color = if (isSuspended) colors.warning.copy(alpha = 0.2f) else colors.primaryContainer,
+                  shape = RoundedCornerShape(6.dp),
+                ) {
+                  Text(
+                    text = tournament.status.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSuspended) colors.warning else colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+
+              if (tournament.seasonSummary.isNotBlank()) {
+                Text(tournament.seasonSummary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+              }
+
+              Text(
+                text = "Teams Registered: ${tournament.registeredTeamIds.size}/${tournament.maxTeams}" +
+                  if (tournament.registeredTeamNames.isNotEmpty()) " (${tournament.registeredTeamNames.joinToString(", ")})" else "",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.neonGreen,
+              )
+
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                if (!isSuspended) {
+                  Button(
+                    onClick = { onPlayTournamentMatch(tournament.name, tournament.id) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                    modifier = Modifier.height(40.dp),
+                  ) {
+                    Text("Score Match", style = MaterialTheme.typography.labelLarge)
+                  }
+                  OutlinedButton(
+                    onClick = { onAttemptRegisterTeam(tournament.id) },
+                    border = BorderStroke(1.dp, colors.neonGreen),
+                    modifier = Modifier.height(40.dp).testTag("register_team_button_${tournament.id}"),
+                  ) {
+                    Text("Register Team", color = colors.neonGreen, style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+                if (canManage) {
+                  val nextStatus = if (tournament.status == "open") "live" else "completed"
+                  if (tournament.status != "completed" && !isSuspended) {
+                    OutlinedButton(
+                      onClick = { onUpdateTournamentStatus(tournament.id, nextStatus) },
+                      border = BorderStroke(1.dp, colors.outline),
+                      modifier = Modifier.height(40.dp),
+                    ) {
+                      Text(if (nextStatus == "live") "Go Live" else "Complete")
+                    }
+                  }
+                  IconButton(
+                    onClick = { onDeleteTournament(tournament.id) },
+                    modifier = Modifier.size(40.dp),
+                  ) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Delete tournament", tint = colors.onSurfaceVariant)
+                  }
+                } else {
+                  TextButton(
+                    onClick = {
+                      onAttemptReportTournament(tournament) {
+                        reportTargetTournament = tournament
+                      }
+                    },
+                    modifier = Modifier.height(40.dp),
+                  ) {
+                    Icon(Icons.Filled.Flag, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Report", color = colors.onSurfaceVariant)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (dashboard.publicTeams.isNotEmpty()) {
+        item {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.Groups, contentDescription = null, tint = colors.neonGreen)
+            Text(
+              text = "Public Cricket Teams (${dashboard.publicTeams.size})",
+              style = MaterialTheme.typography.headlineSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+        items(dashboard.publicTeams, key = { "pub_team_${it.id}" }) { team ->
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("${team.name} (${team.shortCode})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                  text = "${team.city.ifBlank { "Club Side" }} · Captain: ${team.captainName.ifBlank { "TBA" }}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                )
+              }
+              Text(
+                text = "${team.tournamentIds.size} Cup(s)",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.neonGreen,
+              )
             }
           }
         }

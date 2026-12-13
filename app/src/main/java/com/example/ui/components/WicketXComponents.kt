@@ -224,6 +224,7 @@ fun CompactTierTag(badge: SubscriptionBadge) {
     when (badge.tier) {
       "premium" -> colors.premiumGold.copy(alpha = 0.2f) to colors.premiumGold
       "pro" -> colors.primaryContainer to colors.onPrimaryContainer
+      "guest" -> colors.warning.copy(alpha = 0.16f) to colors.warning
       else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
     }
   Surface(
@@ -234,7 +235,7 @@ fun CompactTierTag(badge: SubscriptionBadge) {
       text = badge.tier.uppercase(),
       style = MaterialTheme.typography.labelSmall,
       color = fg,
-      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).testTag("compact_tier_tag"),
     )
   }
 }
@@ -246,6 +247,7 @@ fun SubscriptionBadgePill(badge: SubscriptionBadge, modifier: Modifier = Modifie
     when (badge.tier) {
       "premium" -> colors.premiumGold to colors.onPremiumGold
       "pro" -> colors.neonGreen to colors.onNeonGreen
+      "guest" -> colors.warning.copy(alpha = 0.18f) to colors.warning
       else -> colors.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
     }
   Surface(
@@ -259,7 +261,7 @@ fun SubscriptionBadgePill(badge: SubscriptionBadge, modifier: Modifier = Modifie
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
       Icon(
-        imageVector = if (badge.tier == "free") Icons.Filled.Star else Icons.Filled.Verified,
+        imageVector = if (badge.tier == "free" || badge.tier == "guest") Icons.Filled.Star else Icons.Filled.Verified,
         contentDescription = null,
         tint = fg,
         modifier = Modifier.size(14.dp),
