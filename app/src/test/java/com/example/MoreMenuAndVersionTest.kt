@@ -5,7 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -408,5 +410,106 @@ class MoreMenuAndVersionTest {
     }
     composeTestRule.onNodeWithTag("support_screen").performScrollToNode(hasTestTag("support_ticket_tick-1"))
     composeTestRule.onNodeWithTag("support_ticket_tick-1").assertIsDisplayed()
+  }
+
+  @Test
+  fun supportScreenAllowsGuestAccessToPublicEmailAndHelpWithoutPhoneNumbers() {
+    val freePlan = SubscriptionCatalog.findPlan(SubscriptionPlanId.FREE)
+    val guestDashboard =
+      WicketXUserDashboard(
+        accessRole = AccessRole.GUEST,
+        account = UserAccount(userId = "", fullName = "Guest Explorer", role = "guest"),
+        statusSummary =
+          SubscriptionStatusSummary(
+            planId = SubscriptionPlanId.FREE,
+            planName = freePlan.name,
+            badge = SubscriptionBadge("GUEST", "free"),
+            statusKey = SubscriptionStatusKey.NONE,
+            statusMessage = "Guest Mode",
+            priceDisplay = freePlan.priceDisplay,
+            startedAtMs = 0L,
+            expiresAtMs = 0L,
+            cancelAtPeriodEnd = false,
+            unlockedFeatures = emptyList(),
+            demoMode = true,
+            activeSubscriptionDocId = null,
+          ),
+      )
+
+    composeTestRule.setContent {
+      WicketXTheme {
+        SupportScreen(
+          dashboard = guestDashboard,
+          isBusy = false,
+          onSubmitTicket = { _, _, _, _ -> },
+          onOpenUpgradePlans = {},
+          onRequestSignIn = {},
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("support_public_contact_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("support_official_email_text").assertTextEquals("support.wicketx@gmail.com")
+    composeTestRule.onNodeWithTag("support_email_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("support_copy_email_button").performClick()
+    composeTestRule.onNodeWithTag("support_email_feedback_text").assertTextEquals("Copied support.wicketx@gmail.com")
+
+    composeTestRule.onNodeWithTag("support_screen").performScrollToNode(hasTestTag("support_help_guide_card"))
+    composeTestRule.onNodeWithTag("support_help_guide_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("support_faq_item_1").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("support_faq_item_1").performScrollTo()
+    composeTestRule.onNodeWithTag("support_faq_body_1", useUnmergedTree = true).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("support_screen").performScrollToNode(hasTestTag("support_ticket_form_card"))
+    composeTestRule.onNodeWithTag("support_guest_sign_in_button").performScrollTo().assertIsDisplayed()
+
+    assertEquals(0, composeTestRule.onAllNodesWithText("8918633570", substring = true).fetchSemanticsNodes().size)
+    assertEquals(0, composeTestRule.onAllNodesWithText("phone", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+  }
+
+  @Test
+  fun supportScreenPremiumUserSeesEmailOnlyWithNoPhoneNumber() {
+    val premiumPlan = SubscriptionCatalog.findPlan(SubscriptionPlanId.PREMIUM_YEARLY)
+    val premiumDashboard =
+      sampleDashboard().copy(
+        statusSummary =
+          SubscriptionStatusSummary(
+            planId = SubscriptionPlanId.PREMIUM_YEARLY,
+            planName = premiumPlan.name,
+            badge = SubscriptionBadge("PREMIUM", "premium"),
+            statusKey = SubscriptionStatusKey.ACTIVE,
+            statusMessage = "Active",
+            priceDisplay = premiumPlan.priceDisplay,
+            startedAtMs = 1L,
+            expiresAtMs = Long.MAX_VALUE,
+            cancelAtPeriodEnd = false,
+            unlockedFeatures = listOf("Priority customer support"),
+            demoMode = true,
+            activeSubscriptionDocId = "sub-1",
+          ),
+      )
+
+    composeTestRule.setContent {
+      WicketXTheme {
+        SupportScreen(
+          dashboard = premiumDashboard,
+          isBusy = false,
+          onSubmitTicket = { _, _, _, _ -> },
+          onOpenUpgradePlans = {},
+          onRequestSignIn = {},
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("support_official_email_text").assertTextEquals("support.wicketx@gmail.com")
+    composeTestRule.onNodeWithTag("support_screen").performScrollToNode(hasTestTag("support_priority_card"))
+    composeTestRule.onNodeWithTag("support_priority_card").assertIsDisplayed()
+
+    val treeText = composeTestRule.onRoot().printToString()
+    assertTrue(!treeText.contains("8918633570"))
+    assertEquals(0, composeTestRule.onAllNodesWithText("phone", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
   }
 }

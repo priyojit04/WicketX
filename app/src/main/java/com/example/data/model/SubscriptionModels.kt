@@ -139,7 +139,7 @@ object SubscriptionCatalog {
             "Everything in Pro + Deep player comparison",
             "Advanced head-to-head analysis & career insights",
             "Custom analytics dashboard & exclusive reports",
-            "Priority support: support.wicketx@gmail.com / 8918633570",
+            "Priority email support: support.wicketx@gmail.com",
           ),
       ),
     )

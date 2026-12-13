@@ -59,7 +59,12 @@
     <string name="status_cancelled">Your subscription is cancelled but remains active until the expiry date.</string>
     <string name="status_none">You haven\'t purchased a subscription yet.</string>
     <string name="priority_support_email">support.wicketx@gmail.com</string>
-    <string name="priority_support_phone">8918633570</string>
+    <string name="support_screen_subtitle">Official Email, Help Guide &amp; Support Tickets</string>
+    <string name="support_public_contact_title">Official Support Email</string>
+    <string name="support_public_contact_desc">Anyone can reach our support team directly via email — no sign-in required.</string>
+    <string name="support_email_cta">Email Support</string>
+    <string name="support_copy_email_cta">Copy Email</string>
+    <string name="support_help_guide_title">Support Information &amp; Help Guide</string>
     <string name="pin_score">Pin score</string>
     <string name="pinned_score">Pinned</string>
     <string name="unpin_score">Unpin</string>

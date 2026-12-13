@@ -1058,9 +1058,9 @@ fun ProfileTabScreen(
                 color = colors.neonGreen,
               )
               Text(
-                text = "Priority Desk: ${stringResource(id = R.string.priority_support_phone)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = "Direct priority email SLA support is active on your WicketX Premium plan.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
               )
             } else {
               Text(

@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +26,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
@@ -56,13 +67,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.AppVersionInfo
@@ -616,17 +631,37 @@ fun SupportScreen(
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
+  val context = LocalContext.current
+  @Suppress("DEPRECATION")
+  val clipboardManager = LocalClipboardManager.current
+  val supportEmail = stringResource(id = R.string.priority_support_email)
   val hasPrioritySupport = dashboard.hasFeature(EntitlementFeature.PRIORITY_SUPPORT)
   var category by remember { mutableStateOf("General Help") }
   var subject by remember { mutableStateOf("") }
   var message by remember { mutableStateOf("") }
   var validationError by remember { mutableStateOf<String?>(null) }
+  var emailFeedback by remember { mutableStateOf<String?>(null) }
+  var expandedGuideIndex by remember { mutableIntStateOf(0) }
+
+  val helpTopics =
+    remember(supportEmail) {
+      listOf(
+        "Email Support & Response Times" to
+          "Send questions, bug reports, or feedback anytime to $supportEmail. Standard requests receive an email response within 24–48 hours; WicketX Premium members receive priority email SLA handling.",
+        "Live Scores, Scoring & Tournaments" to
+          "Visitors can browse live matches, scorecards, and series without logging in. Sign in when you want to create tournaments, register teams, or score local matches.",
+        "Player Unique ID & Career Stats" to
+          "Your Player Unique ID (WX-...) syncs tournament runs, balls, boundaries, and wickets to your profile. Include your ID when emailing $supportEmail for profile recovery help.",
+        "Plans & Account Preferences" to
+          "Manage notifications, favorite teams, and Free/Pro/Premium plans in Settings. For account or billing inquiries, email $supportEmail with your registered account email.",
+      )
+    }
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
       HubScreenTopBar(
         title = "Support",
-        subtitle = "Help Desk, Priority Channels & Your Tickets",
+        subtitle = stringResource(id = R.string.support_screen_subtitle),
         onBack = onBack,
         backTestTag = "support_back_button",
       )
@@ -636,7 +671,162 @@ fun SupportScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        // Priority Support Contact Card (preserving existing contact channels & entitlement)
+        // Public Official Email Contact Card (accessible to all logged-in & logged-out visitors)
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("support_public_contact_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.45f)),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(
+                  imageVector = Icons.Filled.Email,
+                  contentDescription = null,
+                  tint = colors.neonGreen,
+                )
+                Text(
+                  text = stringResource(id = R.string.support_public_contact_title),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              Text(
+                text = stringResource(id = R.string.support_public_contact_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+              )
+              Surface(
+                color = colors.pitchBlack,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                SelectionContainer {
+                  Text(
+                    text = supportEmail,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.neonGreen,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp).testTag("support_official_email_text"),
+                  )
+                }
+              }
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Button(
+                  onClick = {
+                    val intent =
+                      Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse("mailto:$supportEmail?subject=${Uri.encode("WicketX Support Request")}")
+                      }
+                    runCatching { context.startActivity(intent) }
+                      .onSuccess {
+                        emailFeedback = "Opening your email app for $supportEmail"
+                      }
+                      .onFailure {
+                        clipboardManager.setText(AnnotatedString(supportEmail))
+                        emailFeedback = "No email app installed — $supportEmail copied to clipboard."
+                      }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("support_email_button"),
+                ) {
+                  Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(stringResource(id = R.string.support_email_cta), fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                  onClick = {
+                    clipboardManager.setText(AnnotatedString(supportEmail))
+                    emailFeedback = "Copied $supportEmail"
+                  },
+                  border = BorderStroke(1.dp, colors.neonGreen),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("support_copy_email_button"),
+                ) {
+                  Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(stringResource(id = R.string.support_copy_email_cta), color = colors.neonGreen)
+                }
+              }
+              if (emailFeedback != null) {
+                Text(
+                  text = emailFeedback ?: "",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.testTag("support_email_feedback_text"),
+                )
+              }
+            }
+          }
+        }
+
+        // Normal Support Information & Help Guide (accessible without authentication)
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("support_help_guide_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = colors.neonGreen)
+                Text(
+                  text = stringResource(id = R.string.support_help_guide_title),
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              helpTopics.forEachIndexed { index, (topicTitle, topicBody) ->
+                val expanded = expandedGuideIndex == index
+                if (index > 0) {
+                  HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                }
+                Column(
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .clickable { expandedGuideIndex = if (expanded) -1 else index }
+                      .padding(vertical = 8.dp)
+                      .testTag("support_faq_item_$index"),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = topicTitle,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = if (expanded) colors.neonGreen else MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                      imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                      contentDescription = if (expanded) "Collapse $topicTitle" else "Expand $topicTitle",
+                      tint = colors.onSurfaceVariant,
+                    )
+                  }
+                  AnimatedVisibility(visible = expanded) {
+                    Text(
+                      text = topicBody,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                      modifier = Modifier.testTag("support_faq_body_$index"),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Priority Customer Support Card (Email SLA only — no phone numbers)
         item {
           Card(
             modifier = Modifier.fillMaxWidth().testTag("support_priority_card"),
@@ -655,30 +845,25 @@ fun SupportScreen(
               }
               if (hasPrioritySupport) {
                 Text(
-                  text = "Email: ${stringResource(id = R.string.priority_support_email)}",
+                  text = "Priority Email: $supportEmail",
                   style = MaterialTheme.typography.bodyMedium,
                   color = colors.neonGreen,
                 )
                 Text(
-                  text = "Priority Desk: ${stringResource(id = R.string.priority_support_phone)}",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                  text = "Your WicketX Premium membership unlocks direct SLA support.",
+                  text = "Your WicketX Premium membership unlocks direct priority email SLA support.",
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )
               } else {
                 Text(
-                  text = "Submit a help ticket below for standard support, or upgrade to WicketX Premium to unlock direct phone & email priority desk access.",
+                  text = "Email $supportEmail anytime for standard help, or upgrade to WicketX Premium for priority email SLA support.",
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )
                 OutlinedButton(
                   onClick = onOpenUpgradePlans,
                   border = BorderStroke(1.dp, colors.neonGreen),
-                  modifier = Modifier.testTag("support_upgrade_button"),
+                  modifier = Modifier.heightIn(min = 48.dp).testTag("support_upgrade_button"),
                 ) {
                   Text("Unlock Priority Support", color = colors.neonGreen)
                 }
@@ -699,7 +884,7 @@ fun SupportScreen(
               Text("Submit a Support Request", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
               if (dashboard.isGuest) {
                 Text(
-                  text = "Sign in to send support tickets and track replies from the WicketX team.",
+                  text = "Sign in to submit and track in-app support tickets, or email $supportEmail directly without logging in.",
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )
