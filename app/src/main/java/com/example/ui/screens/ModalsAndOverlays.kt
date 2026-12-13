@@ -460,11 +460,10 @@ fun FavoriteTeamsEditorDialog(
 @Composable
 fun NotificationsDialog(
   dashboard: WicketXUserDashboard,
-  onOpenUpgrade: () -> Unit,
+  onOpenUpgrade: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
-  val hasProAlerts = dashboard.hasFeature(EntitlementFeature.CUSTOM_ALERTS)
   val livePublicMatches = dashboard.publicMatches.filter { it.status == "live" }.take(3)
   val recentPublicMatches =
     if (livePublicMatches.isNotEmpty()) livePublicMatches
@@ -504,39 +503,15 @@ fun NotificationsDialog(
           )
         }
         HorizontalDivider(color = colors.outlineVariant)
-        if (!hasProAlerts) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Filled.Lock, contentDescription = null, tint = colors.warning, modifier = Modifier.size(16.dp))
-            Text(
-              text = "Custom wicket & milestone alerts require WicketX Pro.",
-              style = MaterialTheme.typography.bodySmall,
-              color = colors.onSurfaceVariant,
-            )
-          }
-        } else {
-          Text("Pro Custom Alerts: Enabled", style = MaterialTheme.typography.labelLarge, color = colors.neonGreen)
-        }
+        Text(
+          text = "Live Score Pin, Team/Tournament Auto-Follow & Match Alerts: Free for all users",
+          style = MaterialTheme.typography.labelLarge,
+          color = colors.neonGreen,
+        )
       }
     },
     confirmButton = {
-      if (!hasProAlerts) {
-        Button(
-          onClick = {
-            onDismiss()
-            onOpenUpgrade()
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
-        ) {
-          Text("Unlock Pro Alerts")
-        }
-      } else {
-        TextButton(onClick = onDismiss) { Text("Close") }
-      }
-    },
-    dismissButton = {
-      if (!hasProAlerts) {
-        TextButton(onClick = onDismiss) { Text("Close") }
-      }
+      TextButton(onClick = onDismiss) { Text("Close") }
     },
   )
 }

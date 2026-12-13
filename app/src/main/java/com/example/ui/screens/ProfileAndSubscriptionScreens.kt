@@ -956,7 +956,7 @@ fun ProfileTabScreen(
         }
       }
 
-      // Custom Match Notifications (Pro Entitlement)
+      // Match Notifications (Free for All)
       item {
         Card(
           modifier = Modifier.fillMaxWidth(),
@@ -975,13 +975,13 @@ fun ProfileTabScreen(
             ) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                  imageVector = if (hasPro) Icons.Filled.NotificationsActive else Icons.Filled.Lock,
+                  imageVector = Icons.Filled.NotificationsActive,
                   contentDescription = null,
-                  tint = if (hasPro) colors.neonGreen else colors.warning,
+                  tint = colors.neonGreen,
                   modifier = Modifier.size(20.dp),
                 )
                 Text(
-                  text = "Custom Match Alerts",
+                  text = "Match Alerts (Free)",
                   style = MaterialTheme.typography.titleLarge,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -991,18 +991,16 @@ fun ProfileTabScreen(
               }
             }
 
-            if (!hasPro) {
-              Text(
-                text = "Standard score alerts are active for free. Upgrade to WicketX Pro for custom wicket, milestone, and powerplay alerts.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-              )
-            }
+            Text(
+              text = "Live score pinning, team/tournament auto-follow, and match alerts are free for all WicketX users.",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
 
             AlertSwitchRow(
               label = "Every Wicket Alert",
               checked = dashboard.account.customAlertWickets,
-              enabled = hasPro,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(it, dashboard.account.customAlertMilestones, dashboard.account.customAlertPowerplay)
               },
@@ -1010,7 +1008,7 @@ fun ProfileTabScreen(
             AlertSwitchRow(
               label = "50 / 100 Batter Milestones",
               checked = dashboard.account.customAlertMilestones,
-              enabled = hasPro,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(dashboard.account.customAlertWickets, it, dashboard.account.customAlertPowerplay)
               },
@@ -1018,7 +1016,7 @@ fun ProfileTabScreen(
             AlertSwitchRow(
               label = "Powerplay & Death Over Momentum",
               checked = dashboard.account.customAlertPowerplay,
-              enabled = hasPro,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(dashboard.account.customAlertWickets, dashboard.account.customAlertMilestones, it)
               },

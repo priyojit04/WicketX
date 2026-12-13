@@ -488,8 +488,8 @@ fun SettingsScreen(
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
-  val hasPro = dashboard.hasFeature(EntitlementFeature.CUSTOM_ALERTS)
-  val isPinned = liveSettings.manuallyPinnedMatchIds.isNotEmpty() || dashboard.account.pinnedMatchId.isNotBlank()
+  val activePinnedId = liveSettings.manuallyPinnedMatchIds.firstOrNull() ?: dashboard.account.pinnedMatchId
+  val isPinned = activePinnedId.isNotBlank()
 
   Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxSize()) {
@@ -697,7 +697,7 @@ fun SettingsScreen(
           }
         }
 
-        // Custom Match Alerts Card
+        // Match Alerts Card (Free for all WicketX users)
         Card(
           modifier = Modifier.fillMaxWidth(),
           colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
@@ -712,31 +712,35 @@ fun SettingsScreen(
             ) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(
-                  imageVector = if (hasPro) Icons.Filled.NotificationsActive else Icons.Filled.Lock,
+                  imageVector = Icons.Filled.NotificationsActive,
                   contentDescription = null,
-                  tint = if (hasPro) colors.neonGreen else colors.warning,
+                  tint = colors.neonGreen,
                 )
                 Text("Match Alerts", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
               }
-              if (!hasPro) {
-                TextButton(onClick = onOpenUpgradePlans) {
-                  Text("Unlock Pro", color = colors.neonGreen)
-                }
-              }
-            }
-
-            if (!hasPro) {
               Text(
-                text = "Upgrade to WicketX Pro to customize wicket, batter milestone, and powerplay momentum alerts.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
+                text = "FREE",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.neonGreen,
+                fontWeight = FontWeight.Bold,
               )
             }
+
+            Text(
+              text =
+                if (dashboard.isGuest) {
+                  "Live Score Pin & Auto-Follow work right away for all users. Sign in anytime to sync wicket & milestone alerts across devices."
+                } else {
+                  "All wicket, batter milestone, and powerplay momentum alerts are free for every WicketX user."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
 
             SettingsToggleRow(
               label = "Every Wicket Alert",
               checked = dashboard.account.customAlertWickets,
-              enabled = hasPro && !dashboard.isGuest,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(it, dashboard.account.customAlertMilestones, dashboard.account.customAlertPowerplay)
               },
@@ -744,7 +748,7 @@ fun SettingsScreen(
             SettingsToggleRow(
               label = "50 / 100 Batter Milestones",
               checked = dashboard.account.customAlertMilestones,
-              enabled = hasPro && !dashboard.isGuest,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(dashboard.account.customAlertWickets, it, dashboard.account.customAlertPowerplay)
               },
@@ -752,7 +756,7 @@ fun SettingsScreen(
             SettingsToggleRow(
               label = "Powerplay & Death Over Momentum",
               checked = dashboard.account.customAlertPowerplay,
-              enabled = hasPro && !dashboard.isGuest,
+              enabled = !dashboard.isGuest,
               onCheckedChange = {
                 onUpdateCustomAlerts(dashboard.account.customAlertWickets, dashboard.account.customAlertMilestones, it)
               },
@@ -804,7 +808,7 @@ fun SettingsScreen(
                 Text(
                   text =
                     when {
-                      isPinned -> "Match ID ${dashboard.account.pinnedMatchId} is currently pinned"
+                      isPinned -> "Match ID $activePinnedId is currently pinned"
                       !canPostNotifications -> "Notification permission disabled on device"
                       else -> "No live score currently pinned"
                     },

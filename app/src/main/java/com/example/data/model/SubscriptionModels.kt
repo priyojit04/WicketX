@@ -20,7 +20,7 @@ enum class EntitlementFeature(val label: String, val requiredTierRank: Int) {
   WORM_CHART("Worm Chart", 1),
   MOMENTUM_GRAPH("Match Momentum Graphs", 1),
   ADVANCED_ANALYTICS("Detailed batting, bowling & team analytics", 1),
-  CUSTOM_ALERTS("Custom match notifications", 1),
+  CUSTOM_ALERTS("Live score pinning & match notifications (Free for all)", 0),
   DEEP_PLAYER_COMPARISON("Deep player comparison", 2),
   ADVANCED_H2H("Advanced head-to-head analysis", 2),
   CUSTOM_DASHBOARD("Custom analytics dashboard & historical insights", 2),
@@ -91,7 +91,7 @@ object SubscriptionCatalog {
             "All Live Cricket Scores & Ball-by-ball commentary",
             "Full match scorecards, schedules & IPL / T20 leagues",
             "Player & team profiles, points tables & news",
-            "Favorite teams/players, standard alerts & club scorer",
+            "Free Live Score Pin, Team/Tournament Auto-Follow & Match Alerts",
           ),
       ),
       SubscriptionPlanSpec(
@@ -107,7 +107,7 @@ object SubscriptionCatalog {
             "Everything in Free + Ad-free experience",
             "Wagon Wheel, Manhattan, Worm & Momentum Graphs",
             "Detailed batting & bowling analytics",
-            "Team comparison & custom match alerts",
+            "Team comparison & advanced match insights",
           ),
       ),
       SubscriptionPlanSpec(
@@ -123,7 +123,7 @@ object SubscriptionCatalog {
             "All WicketX Pro features for 12 full months",
             "Billed ₹99 total per year (save ₹33 vs monthly)",
             "Wagon Wheel, Manhattan, Worm & Momentum Graphs",
-            "Extended historical stats & custom match alerts",
+            "Extended historical stats & Pro match insights",
           ),
       ),
       SubscriptionPlanSpec(

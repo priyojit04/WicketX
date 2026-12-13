@@ -1407,7 +1407,7 @@ private fun WicketXMainShell(
                   onOpenUpgradePlans = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
                   onCancelSubscription = { viewModel.cancelAtPeriodEnd() },
                   onUpdateCustomAlerts = { w, m, p -> viewModel.updateCustomAlerts(w, m, p) },
-                  onEditFavoriteTeams = { requireAuth(PendingAuthAction.EditFavoriteTeams) },
+                  onEditFavoriteTeams = { showTeamsEditor = true },
                   onSimulateExpiringSoon = { viewModel.simulateExpiringSoon() },
                   onSimulateExpiryDowngrade = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = true) },
                   onAdminExtendDays = { days -> viewModel.extendDemoSubscription(days) },
