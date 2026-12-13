@@ -77,6 +77,13 @@ class AppUpdateSystemTest {
     assertFalse(AppVersionInfo.isUpdateAvailable("1.2.0", "1.2.0"))
     assertFalse(AppVersionInfo.isUpdateAvailable("1.3.0", "1.2.0"))
     assertFalse(AppVersionInfo.isUpdateAvailable("1.2.0", "invalid-tag"))
+
+    assertEquals(BuildConfig.VERSION_CODE, AppVersionInfo.currentVersionCode)
+    assertEquals(
+      AppVersionInfo.computeVersionCode(AppVersionInfo.currentVersion),
+      AppVersionInfo.currentVersionCode,
+    )
+    assertTrue(AppVersionInfo.computeVersionCode("1.2.4") > AppVersionInfo.computeVersionCode("1.2.3"))
   }
 
   @Test
@@ -90,6 +97,10 @@ class AppUpdateSystemTest {
         "published_at": "2026-12-10T10:00:00Z",
         "body": "- Faster live scorecard\n- Improved notifications",
         "assets": [
+          {
+            "name": "WicketX-debug.apk",
+            "browser_download_url": "https://github.com/priyojit04/WicketX/releases/download/v1.4.0/WicketX-debug.apk"
+          },
           {
             "name": "wicketx-1.4.0-release.apk",
             "browser_download_url": "https://github.com/priyojit04/WicketX/releases/download/v1.4.0/wicketx-1.4.0-release.apk"

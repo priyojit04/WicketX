@@ -4,7 +4,18 @@ object AppVersionInfo {
   val currentVersion: String
     get() = BuildConfig.APP_VERSION.ifBlank { BuildConfig.VERSION_NAME }
 
+  val currentVersionCode: Int
+    get() = BuildConfig.VERSION_CODE
+
   private val SEMVER_REGEX = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$""")
+
+  fun computeVersionCode(version: String): Int {
+    val match = SEMVER_REGEX.matchEntire(normalizeVersion(version)) ?: return 1
+    val major = match.groupValues[1].toIntOrNull() ?: 1
+    val minor = match.groupValues[2].toIntOrNull() ?: 0
+    val patch = match.groupValues[3].toIntOrNull() ?: 0
+    return maxOf(1, major * 10000 + minor * 100 + patch)
+  }
 
   fun normalizeVersion(version: String): String =
     version.trim().removePrefix("v").removePrefix("V").trim()

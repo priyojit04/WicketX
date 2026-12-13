@@ -146,14 +146,23 @@ object AppUpdateRepository {
     val assets = json.optJSONArray("assets")
     var apkDownloadUrl: String? = null
     if (assets != null) {
+      var fallbackApkUrl: String? = null
       for (i in 0 until assets.length()) {
         val asset = assets.optJSONObject(i) ?: continue
         val assetName = asset.optString("name", "")
         val download = asset.optString("browser_download_url", "")
         if (assetName.endsWith(".apk", ignoreCase = true) && download.startsWith("https://")) {
-          apkDownloadUrl = download
-          break
+          if (assetName.contains("release", ignoreCase = true)) {
+            apkDownloadUrl = download
+            break
+          }
+          if (fallbackApkUrl == null) {
+            fallbackApkUrl = download
+          }
         }
+      }
+      if (apkDownloadUrl == null) {
+        apkDownloadUrl = fallbackApkUrl
       }
     }
 

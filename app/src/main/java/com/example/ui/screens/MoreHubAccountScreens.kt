@@ -993,7 +993,7 @@ fun SettingsScreen(
             }
 
             Text(
-              text = "Installed: v$appVersion · Last checked: $lastCheckedFormatted",
+              text = "Installed: v$appVersion (Build ${AppVersionInfo.currentVersionCode}) · Last checked: $lastCheckedFormatted",
               style = MaterialTheme.typography.bodySmall,
               color = colors.onSurfaceVariant,
             )

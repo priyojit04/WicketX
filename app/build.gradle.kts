@@ -1,6 +1,7 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import groovy.json.JsonSlurper
 
+val semverRegex = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$""")
 val packageJsonFile = rootProject.file("package.json")
 val appVersionFromPackageJson: String =
   run {
@@ -9,11 +10,46 @@ val appVersionFromPackageJson: String =
     }
     @Suppress("UNCHECKED_CAST")
     val parsed = JsonSlurper().parse(packageJsonFile) as? Map<String, Any?>
-    val version = parsed?.get("version")?.toString()?.trim().orEmpty()
-    if (!Regex("""^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$""").matches(version)) {
+    val version = parsed?.get("version")?.toString()?.trim()?.removePrefix("v")?.removePrefix("V").orEmpty()
+    if (!semverRegex.matches(version)) {
       throw GradleException("Invalid semantic version '$version' in package.json")
     }
     version
+  }
+
+val resolvedAppVersion: String =
+  run {
+    val overrideVersion =
+      (providers.gradleProperty("appVersion").orNull ?: providers.environmentVariable("APP_VERSION").orNull)
+        ?.trim()
+        ?.removePrefix("v")
+        ?.removePrefix("V")
+        .orEmpty()
+    if (overrideVersion.isNotEmpty()) {
+      if (!semverRegex.matches(overrideVersion)) {
+        throw GradleException("Invalid semantic version '$overrideVersion' from appVersion/APP_VERSION")
+      }
+      overrideVersion
+    } else {
+      appVersionFromPackageJson
+    }
+  }
+
+val resolvedVersionCode: Int =
+  run {
+    val overrideCode =
+      (providers.gradleProperty("appVersionCode").orNull ?: providers.environmentVariable("APP_VERSION_CODE").orNull)
+        ?.trim()
+        ?.toIntOrNull()
+    if (overrideCode != null && overrideCode > 0) {
+      overrideCode
+    } else {
+      val match = semverRegex.matchEntire(resolvedAppVersion)
+      val major = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
+      val minor = match?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+      val patch = match?.groupValues?.getOrNull(3)?.toIntOrNull() ?: 0
+      maxOf(1, major * 10000 + minor * 100 + patch)
+    }
   }
 
 plugins {
@@ -32,9 +68,9 @@ android {
     applicationId = "com.aistudio.wicketx.k7m9xp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = appVersionFromPackageJson
-    buildConfigField("String", "APP_VERSION", "\"$appVersionFromPackageJson\"")
+    versionCode = resolvedVersionCode
+    versionName = resolvedAppVersion
+    buildConfigField("String", "APP_VERSION", "\"$resolvedAppVersion\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

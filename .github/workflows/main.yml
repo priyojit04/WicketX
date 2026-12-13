@@ -100,6 +100,27 @@ jobs:
             echo "No matching unit tests found; skipping unit test step."
           fi
 
+      - name: Resolve Release Tag
+        id: resolve_tag
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ github.event.inputs.release_tag }}"
+            if [ -z "$TAG" ]; then
+              BASE_PREFIX=$(python3 -c "import json; v=json.load(open('package.json'))['version'].split('.'); print(f'{v[0]}.{v[1]}')" 2>/dev/null || echo "1.2")
+              TAG="v${BASE_PREFIX}.${{ github.run_number }}"
+            fi
+          fi
+          CLEAN_VERSION="${TAG#v}"
+          CLEAN_VERSION="${CLEAN_VERSION#V}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if echo "$CLEAN_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "gradle_version_prop=-PappVersion=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            echo "gradle_version_prop=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Android APK
         id: build_apk
         env:
@@ -109,6 +130,7 @@ jobs:
         run: |
           mkdir -p release-apks
           VARIANT="${{ github.event.inputs.build_variant || 'auto' }}"
+          GRADLE_VERSION_PROP="${{ steps.resolve_tag.outputs.gradle_version_prop }}"
           HAS_RELEASE_SECRETS=false
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             HAS_RELEASE_SECRETS=true
@@ -121,12 +143,12 @@ jobs:
             fi
             echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
             export KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
-            ./gradlew :app:assembleRelease
+            ./gradlew :app:assembleRelease $GRADLE_VERSION_PROP
             cp app/build/outputs/apk/release/app-release.apk release-apks/WicketX-release.apk
             echo "apk_path=release-apks/WicketX-release.apk" >> "$GITHUB_OUTPUT"
             echo "variant_note=Signed Release APK (ensure its SHA-1 is added in Firebase Console for Google Sign-In)" >> "$GITHUB_OUTPUT"
           else
-            ./gradlew :app:assembleDebug
+            ./gradlew :app:assembleDebug $GRADLE_VERSION_PROP
             cp app/build/outputs/apk/debug/app-debug.apk release-apks/WicketX-debug.apk
             echo "apk_path=release-apks/WicketX-debug.apk" >> "$GITHUB_OUTPUT"
             echo "variant_note=Installable Debug APK" >> "$GITHUB_OUTPUT"
@@ -138,19 +160,6 @@ jobs:
           name: wicketx-apk
           path: ${{ steps.build_apk.outputs.apk_path }}
 
-      - name: Resolve Release Tag
-        id: resolve_tag
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            INPUT_TAG="${{ github.event.inputs.release_tag }}"
-            if [ -z "$INPUT_TAG" ]; then
-              INPUT_TAG="v1.0.${{ github.run_number }}"
-            fi
-            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Create GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
@@ -158,6 +167,7 @@ jobs:
           name: WicketX ${{ steps.resolve_tag.outputs.tag }}
           body: |
             Automated WicketX Android APK build.
+            - Version: ${{ steps.resolve_tag.outputs.tag }}
             - Variant: ${{ steps.build_apk.outputs.variant_note }}
             - Subscription Mode: Demo Mode (no real money charged)
           files: release-apks/*.apk
