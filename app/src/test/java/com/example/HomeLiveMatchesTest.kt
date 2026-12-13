@@ -289,6 +289,57 @@ class HomeLiveMatchesTest {
     composeTestRule.onNodeWithTag("local_match_card_m_2").assertIsDisplayed()
   }
 
+  @Test
+  fun globalMatchdayStatsShowsOnlyWhenAtLeastOneMatchIsLive() {
+    val upcoming = liveMatch("up_1", "Alpha XI", "Beta Club", 0L).copy(status = "upcoming", resultText = "Scheduled")
+    val completed = liveMatch("done_1", "Gamma XI", "Delta Stars", 142L).copy(status = "completed", resultText = "Gamma XI won")
+    val live = liveMatch("live_1", "Royal XI", "Tigers", 88L)
+
+    var matches by mutableStateOf<List<LocalMatchRecord>>(emptyList())
+
+    composeTestRule.setContent {
+      WicketXTheme {
+        HomeScreen(
+          dashboard = dashboardWith(matches),
+          selectedTeamFilter = "All",
+          selectedLiveCategory = MatchCategory.ALL,
+          onSelectTeamFilter = {},
+          onEditFavoriteTeams = {},
+          onSelectLiveCategory = {},
+          onOpenMatchCentre = {},
+          onToggleReminder = {},
+          onTogglePin = {},
+          onScoreClubMatch = {},
+          onOpenAllMatches = {},
+          onOpenSeries = {},
+          onOpenPlayer = {},
+          onOpenNewsArticle = {},
+          onOpenAllNews = {},
+          onOpenUpgrade = {},
+        )
+      }
+    }
+
+    // 1. Hidden by default when no matches exist
+    assertEquals(0, composeTestRule.onAllNodesWithTag("global_stats_card").fetchSemanticsNodes().size)
+
+    // 2. Still hidden when only upcoming and completed matches exist
+    matches = listOf(upcoming, completed)
+    composeTestRule.waitForIdle()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("global_stats_card").fetchSemanticsNodes().size)
+
+    // 3. Automatically visible once a live match is present
+    matches = listOf(upcoming, completed, live)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("global_stats_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("global_stat_live").assertIsDisplayed()
+
+    // 4. Automatically hidden again when the live match completes
+    matches = listOf(upcoming, completed, live.copy(status = "completed", resultText = "Royal XI won"))
+    composeTestRule.waitForIdle()
+    assertEquals(0, composeTestRule.onAllNodesWithTag("global_stats_card").fetchSemanticsNodes().size)
+  }
+
   private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertTextEqualsOrContains(expected: String) {
     val node = fetchSemanticsNode()
     val text =

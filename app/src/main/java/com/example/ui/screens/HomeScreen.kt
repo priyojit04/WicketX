@@ -150,12 +150,14 @@ fun HomeScreen(
       contentPadding = PaddingValues(vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-      // 0. Centralized Global Feed Statistics Strip
-      item {
-        GlobalStatsSummaryCard(
-          stats = stats,
-          modifier = Modifier.padding(horizontal = 16.dp),
-        )
+      // 0. Centralized Global Feed Statistics Strip (visible only when at least one match is LIVE)
+      if (stats.liveMatches > 0) {
+        item(key = "global_matchday_stats") {
+          GlobalStatsSummaryCard(
+            stats = stats,
+            modifier = Modifier.padding(horizontal = 16.dp),
+          )
+        }
       }
 
       // 1. Favorite Teams Quick-Filter Strip

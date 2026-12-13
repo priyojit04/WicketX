@@ -13,6 +13,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Menu
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.AccessRole
 import com.example.data.model.ClubRecord
@@ -106,15 +109,17 @@ class MoreMenuAndVersionTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val expectedOrder =
       listOf(
-        WicketXTab.MATCHES,
         WicketXTab.HOME,
+        WicketXTab.MATCHES,
         WicketXTab.SERIES,
         WicketXTab.NEWS,
         WicketXTab.MORE,
       )
     assertEquals(expectedOrder, WicketXTab.entries)
     val labels = WicketXTab.entries.map { context.getString(it.labelRes) }
-    assertEquals(listOf("Matches", "Home", "Series", "News", "More"), labels)
+    assertEquals(listOf("Home", "Match", "Series", "News", "More"), labels)
+    assertEquals(Icons.Filled.Menu, WicketXTab.MORE.selectedIcon)
+    assertEquals(Icons.Outlined.Menu, WicketXTab.MORE.unselectedIcon)
   }
 
   @Test

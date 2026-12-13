@@ -104,11 +104,8 @@ class GlobalFeedLogicTest {
       }
     }
 
-    composeTestRule.onNodeWithTag("global_stats_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("global_stat_matches").assertTextEquals("0")
-    composeTestRule.onNodeWithTag("global_stat_live").assertTextEquals("0")
-    composeTestRule.onNodeWithTag("global_stat_tournaments").assertTextEquals("0")
-    composeTestRule.onNodeWithTag("global_stat_runs").assertTextEquals("0")
+    composeTestRule.onNodeWithTag("global_stats_card").assertDoesNotExist()
+    assertTrue(composeTestRule.onAllNodesWithText("Global Matchday Stats", substring = true).fetchSemanticsNodes().isEmpty())
     composeTestRule.onNodeWithTag("home_empty_matches_card").assertIsDisplayed()
     assertTrue(composeTestRule.onAllNodesWithText("IND vs AUS", substring = true).fetchSemanticsNodes().isEmpty())
     assertTrue(composeTestRule.onAllNodesWithText("IPL 2026", substring = true).fetchSemanticsNodes().isEmpty())

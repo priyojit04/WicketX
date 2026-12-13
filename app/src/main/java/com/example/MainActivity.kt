@@ -41,17 +41,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.SportsCricket
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -66,6 +67,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -159,11 +161,11 @@ enum class WicketXTab(
   val unselectedIcon: ImageVector,
   val testTag: String,
 ) {
-  MATCHES(R.string.nav_matches, Icons.Filled.SportsCricket, Icons.Outlined.SportsCricket, "nav_matches"),
   HOME(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+  MATCHES(R.string.nav_matches, Icons.Filled.SportsCricket, Icons.Outlined.SportsCricket, "nav_matches"),
   SERIES(R.string.nav_series, Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_series"),
   NEWS(R.string.nav_news, Icons.Filled.Newspaper, Icons.Outlined.Newspaper, "nav_news"),
-  MORE(R.string.nav_more, Icons.Filled.MoreVert, Icons.Outlined.MoreVert, "nav_more"),
+  MORE(R.string.nav_more, Icons.Filled.Menu, Icons.Outlined.Menu, "nav_more"),
 }
 
 sealed interface WicketXOverlay {
@@ -1414,7 +1416,7 @@ private fun WicketXMainShell(
           Row(modifier = Modifier.fillMaxSize()) {
             if (useNavigationRail) {
               NavigationRail(
-                containerColor = colors.pitchBlack,
+                containerColor = colors.darkNavy,
                 contentColor = colors.neonGreen,
                 modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding(),
               ) {
@@ -1431,6 +1433,7 @@ private fun WicketXMainShell(
                         currentTab = tab
                       }
                     },
+                    alwaysShowLabel = true,
                     icon = {
                       Icon(
                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -1440,6 +1443,9 @@ private fun WicketXMainShell(
                     label = {
                       Text(
                         text = stringResource(id = tab.labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        softWrap = false,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
@@ -1486,46 +1492,54 @@ private fun WicketXMainShell(
               },
               bottomBar = {
                 if (!useNavigationRail) {
-                  NavigationBar(
-                    containerColor = colors.pitchBlack,
-                    contentColor = colors.neonGreen,
-                  ) {
-                    WicketXTab.entries.forEach { tab ->
-                      val selected = if (tab == WicketXTab.MORE) showMoreMenu else !showMoreMenu && currentTab == tab
-                      NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                          if (tab == WicketXTab.MORE) {
-                            showMoreMenu = !showMoreMenu
-                          } else {
-                            showMoreMenu = false
-                            currentTab = tab
-                          }
-                        },
-                        icon = {
-                          Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = stringResource(id = tab.labelRes),
-                          )
-                        },
-                        label = {
-                          Text(
-                            text = stringResource(id = tab.labelRes),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                          )
-                        },
-                        colors =
-                          NavigationBarItemDefaults.colors(
-                            selectedIconColor = colors.onNeonGreen,
-                            selectedTextColor = colors.neonGreen,
-                            indicatorColor = colors.neonGreen,
-                            unselectedIconColor = colors.onSurfaceVariant,
-                            unselectedTextColor = colors.onSurfaceVariant,
-                          ),
-                        modifier = Modifier.testTag(tab.testTag),
-                      )
+                  Column(modifier = Modifier.fillMaxWidth().testTag("wicketx_bottom_nav_container")) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    NavigationBar(
+                      containerColor = colors.darkNavy,
+                      contentColor = colors.neonGreen,
+                      tonalElevation = 0.dp,
+                      modifier = Modifier.fillMaxWidth().testTag("wicketx_bottom_nav"),
+                    ) {
+                      WicketXTab.entries.forEach { tab ->
+                        val selected = if (tab == WicketXTab.MORE) showMoreMenu else !showMoreMenu && currentTab == tab
+                        NavigationBarItem(
+                          selected = selected,
+                          onClick = {
+                            if (tab == WicketXTab.MORE) {
+                              showMoreMenu = !showMoreMenu
+                            } else {
+                              showMoreMenu = false
+                              currentTab = tab
+                            }
+                          },
+                          alwaysShowLabel = true,
+                          icon = {
+                            Icon(
+                              imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                              contentDescription = stringResource(id = tab.labelRes),
+                            )
+                          },
+                          label = {
+                            Text(
+                              text = stringResource(id = tab.labelRes),
+                              style = MaterialTheme.typography.labelSmall,
+                              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                              softWrap = false,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
+                          },
+                          colors =
+                            NavigationBarItemDefaults.colors(
+                              selectedIconColor = colors.onNeonGreen,
+                              selectedTextColor = colors.neonGreen,
+                              indicatorColor = colors.neonGreen,
+                              unselectedIconColor = colors.onSurfaceVariant,
+                              unselectedTextColor = colors.onSurfaceVariant,
+                            ),
+                          modifier = Modifier.testTag(tab.testTag),
+                        )
+                      }
                     }
                   }
                 }

@@ -7,10 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -141,74 +141,40 @@ fun WicketXMoreMenuSheet(
     AnimatedVisibility(
       visible = visible,
       enter =
-        if (isExpandedLayout) {
-          fadeIn(tween(220)) + scaleIn(
-            initialScale = 0.94f,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-          )
-        } else {
-          fadeIn(tween(180)) + slideInVertically(
-            initialOffsetY = { it / 2 },
-            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
-          )
-        },
+        fadeIn(tween(180)) + slideInHorizontally(
+          initialOffsetX = { it },
+          animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
+        ),
       exit =
-        if (isExpandedLayout) {
-          fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160))
-        } else {
-          fadeOut(tween(160)) + slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = tween(200),
-          )
-        },
-      modifier =
-        Modifier
-          .align(if (isExpandedLayout) Alignment.Center else Alignment.BottomCenter)
-          .padding(horizontal = if (isExpandedLayout) 24.dp else 0.dp),
+        fadeOut(tween(160)) + slideOutHorizontally(
+          targetOffsetX = { it },
+          animationSpec = tween(220),
+        ),
+      modifier = Modifier.align(Alignment.CenterEnd),
     ) {
       Surface(
-        color = colors.surfaceContainer,
+        color = colors.darkNavy,
         border = BorderStroke(1.dp, colors.outlineVariant),
-        shape =
-          if (isExpandedLayout) {
-            RoundedCornerShape(24.dp)
-          } else {
-            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-          },
+        shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
         tonalElevation = 8.dp,
         shadowElevation = 16.dp,
         modifier =
           Modifier
-            .widthIn(max = if (isExpandedLayout) 540.dp else 640.dp)
-            .fillMaxWidth()
-            .heightIn(max = if (isExpandedLayout) 680.dp else maxHeight * 0.88f)
+            .fillMaxWidth(if (isExpandedLayout) 0.45f else 0.86f)
+            .widthIn(min = 260.dp, max = 360.dp)
+            .fillMaxHeight()
             .pointerInput(Unit) { detectTapGestures { } }
+            .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("more_menu_sheet"),
       ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-          if (!isExpandedLayout) {
-            Box(
-              modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
-              contentAlignment = Alignment.Center,
-            ) {
-              Box(
-                modifier =
-                  Modifier
-                    .width(40.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(colors.outline),
-              )
-            }
-          }
-
+        Column(modifier = Modifier.fillMaxSize()) {
           // Header with signed-in identity summary and close button
           Row(
             modifier =
               Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
@@ -241,7 +207,7 @@ fun WicketXMoreMenuSheet(
             ) {
               Icon(
                 imageVector = Icons.Filled.Close,
-                contentDescription = "Close More menu",
+                contentDescription = "Close More drawer",
                 tint = colors.onSurfaceVariant,
               )
             }
@@ -252,7 +218,7 @@ fun WicketXMoreMenuSheet(
           LazyColumn(
             modifier =
               Modifier
-                .weight(1f, fill = false)
+                .weight(1f)
                 .fillMaxWidth()
                 .testTag("more_menu_options_list"),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
