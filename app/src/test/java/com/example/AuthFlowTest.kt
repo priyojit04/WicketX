@@ -1,0 +1,104 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.auth.PendingAuthProfile
+import com.example.data.auth.classifyGoogleAuthError
+import com.example.ui.screens.AuthScreen
+import com.example.ui.theme.WicketXTheme
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AuthFlowTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
+
+  @Before
+  fun setUpFirebase() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    if (FirebaseApp.getApps(context).isEmpty()) {
+      FirebaseApp.initializeApp(context)
+    }
+    PendingAuthProfile.preferredRole = "All-Rounder"
+  }
+
+  @Test
+  fun classifyGoogleAuthErrorMapsCommonCredentialAndSignatureFailures() {
+    val noCredMsg = classifyGoogleAuthError(NoCredentialException("Cannot find a matching credential"))
+    assertTrue(noCredMsg.contains("Google account", ignoreCase = true))
+
+    val cancelMsg = classifyGoogleAuthError(GetCredentialCancellationException("activity is cancelled by the user."))
+    assertTrue(cancelMsg.contains("cancelled", ignoreCase = true))
+
+    val devErrorMsg = classifyGoogleAuthError(ApiException(Status(10, "DEVELOPER_ERROR")))
+    assertTrue(devErrorMsg.contains("SHA-1", ignoreCase = true))
+
+    val code28444Msg = classifyGoogleAuthError(RuntimeException("[28444] Developer console is not set up correctly."))
+    assertTrue(code28444Msg.contains("SHA-1", ignoreCase = true))
+
+    val providerMissingMsg = classifyGoogleAuthError(GetCredentialProviderConfigurationException("Provider missing"))
+    assertTrue(providerMissingMsg.contains("Google Play Services", ignoreCase = true))
+
+    val networkMsg = classifyGoogleAuthError(FirebaseNetworkException("A network error occurred"))
+    assertTrue(networkMsg.contains("Network", ignoreCase = true))
+  }
+
+  @Test
+  fun authScreenSignUpModeDisplaysRoleSelectorVisibleErrorBannerAndSwitchesToLogin() {
+    val sampleError = "No Google account is signed in on this device."
+    composeTestRule.setContent {
+      WicketXTheme {
+        AuthScreen(
+          initialSignUpMode = true,
+          skipWelcome = true,
+          initialErrorMessage = sampleError,
+          onDismissToGuest = {},
+          onAuthSuccess = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Create Player Account").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Preferred Cricket Role").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Sign up with Google").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+    composeTestRule.onNodeWithText(sampleError).assertIsDisplayed()
+
+    // Selecting role updates PendingAuthProfile
+    composeTestRule.onNodeWithText("Bowler").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Bowler", PendingAuthProfile.preferredRole)
+
+    // Dismissing error banner removes it
+    composeTestRule.onNodeWithTag("auth_error_dismiss_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("auth_error_banner").assertDoesNotExist()
+
+    // Switching to Login updates CTA copy
+    composeTestRule.onNodeWithTag("auth_mode_login_tab").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Sign in to WicketX").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Continue with Google").assertIsDisplayed()
+  }
+}

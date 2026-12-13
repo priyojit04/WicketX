@@ -36,7 +36,9 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +93,7 @@ fun AuthScreen(
   initialSignUpMode: Boolean = false,
   skipWelcome: Boolean = false,
   pendingActionLabel: String? = null,
+  initialErrorMessage: String? = null,
   onDismissToGuest: (() -> Unit)? = null,
   onAuthSuccess: () -> Unit,
 ) {
@@ -106,7 +109,7 @@ fun AuthScreen(
   var selectedRole by rememberSaveable { mutableStateOf("All-Rounder") }
 
   var isLoading by remember { mutableStateOf(false) }
-  var errorMessage by remember { mutableStateOf<String?>(null) }
+  var errorMessage by remember(initialErrorMessage) { mutableStateOf(initialErrorMessage) }
 
   LaunchedEffect(Unit) {
     if (Firebase.auth.currentUser != null) {
@@ -205,6 +208,7 @@ fun AuthScreen(
               },
               isLoading = isLoading,
               errorMessage = errorMessage,
+              onDismissError = { errorMessage = null },
               onGoogleSignIn = {
                 errorMessage = null
                 PendingAuthProfile.preferredRole = if (isSignUpMode) selectedRole else "All-Rounder"
@@ -221,8 +225,9 @@ fun AuthScreen(
                     errorMessage = msg
                   },
                   scope = scope,
-                  onAuthCancelled = {
+                  onAuthCancelled = { msg ->
                     isLoading = false
+                    errorMessage = msg
                   },
                 )
               },
@@ -416,6 +421,7 @@ private fun LoginOrSignUpStepContent(
   onSelectRole: (String) -> Unit,
   isLoading: Boolean,
   errorMessage: String?,
+  onDismissError: () -> Unit,
   onGoogleSignIn: () -> Unit,
 ) {
   val colors = WicketXThemeTokens.colors
@@ -579,28 +585,42 @@ private fun LoginOrSignUpStepContent(
           }
         }
 
-        Surface(
-          color = colors.pitchBlack,
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, colors.outlineVariant),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        if (errorMessage != null) {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("auth_error_banner"),
+            colors = CardDefaults.cardColors(containerColor = colors.error.copy(alpha = 0.18f)),
+            border = BorderStroke(1.dp, colors.error),
+            shape = MaterialTheme.shapes.medium,
           ) {
-            Icon(
-              imageVector = Icons.Filled.VerifiedUser,
-              contentDescription = null,
-              tint = colors.neonGreen,
-              modifier = Modifier.size(18.dp),
-            )
-            Text(
-              text = stringResource(id = R.string.google_auth_free_note),
-              style = MaterialTheme.typography.bodySmall,
-              color = colors.onSurfaceVariant,
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.Top,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = colors.error,
+                modifier = Modifier.size(18.dp).padding(top = 2.dp),
+              )
+              Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+              )
+              IconButton(
+                onClick = onDismissError,
+                modifier = Modifier.size(28.dp).testTag("auth_error_dismiss_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Close,
+                  contentDescription = "Dismiss error",
+                  tint = colors.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
           }
         }
 
@@ -627,7 +647,9 @@ private fun LoginOrSignUpStepContent(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-              text = stringResource(id = R.string.signing_in),
+              text =
+                if (isSignUpMode) stringResource(id = R.string.creating_account)
+                else stringResource(id = R.string.signing_in),
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
             )
@@ -639,28 +661,39 @@ private fun LoginOrSignUpStepContent(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-              text = stringResource(id = R.string.sign_in_with_google),
+              text =
+                if (isSignUpMode) stringResource(id = R.string.sign_up_with_google)
+                else stringResource(id = R.string.sign_in_with_google),
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
             )
           }
         }
-      }
-    }
 
-    if (errorMessage != null) {
-      Spacer(modifier = Modifier.height(12.dp))
-      Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = colors.error.copy(alpha = 0.2f)),
-        border = BorderStroke(1.dp, colors.error),
-      ) {
-        Text(
-          text = errorMessage,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(12.dp),
-        )
+        Surface(
+          color = colors.pitchBlack,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, colors.outlineVariant),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.VerifiedUser,
+              contentDescription = null,
+              tint = colors.neonGreen,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = stringResource(id = R.string.google_auth_free_note),
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.onSurfaceVariant,
+            )
+          }
+        }
       }
     }
 

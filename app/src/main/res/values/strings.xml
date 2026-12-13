@@ -13,7 +13,9 @@
     <string name="google_signup_card_desc">Creates your Player Unique ID automatically using your Google profile.</string>
     <string name="google_auth_free_note">Free Firebase Authentication with Google — no SMS OTP or paid phone verification needed.</string>
     <string name="sign_in_with_google">Continue with Google</string>
+    <string name="sign_up_with_google">Sign up with Google</string>
     <string name="signing_in">Signing in...</string>
+    <string name="creating_account">Creating account...</string>
     <string name="nav_home">Home</string>
     <string name="nav_matches">Match</string>
     <string name="nav_series">Series</string>

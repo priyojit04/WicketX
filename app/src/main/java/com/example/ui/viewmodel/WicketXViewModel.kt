@@ -198,7 +198,11 @@ class WicketXViewModel(
   init {
     viewModelScope.launch {
       if (currentUser != null) {
-        repository.ensureUserInitialized(currentUser)
+        repository.ensureUserInitialized(currentUser).onFailure { err ->
+          _actionMessage.value =
+            err.localizedMessage?.takeIf { it.isNotBlank() }
+              ?: "Account signed in, but failed to sync player profile. Please check your internet connection."
+        }
       }
     }
   }
