@@ -1,4 +1,20 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import groovy.json.JsonSlurper
+
+val packageJsonFile = rootProject.file("package.json")
+val appVersionFromPackageJson: String =
+  run {
+    if (!packageJsonFile.exists()) {
+      throw GradleException("Missing package.json at ${packageJsonFile.absolutePath}")
+    }
+    @Suppress("UNCHECKED_CAST")
+    val parsed = JsonSlurper().parse(packageJsonFile) as? Map<String, Any?>
+    val version = parsed?.get("version")?.toString()?.trim().orEmpty()
+    if (!Regex("""^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$""").matches(version)) {
+      throw GradleException("Invalid semantic version '$version' in package.json")
+    }
+    version
+  }
 
 plugins {
   alias(libs.plugins.android.application)
@@ -17,7 +33,8 @@ android {
     minSdk = 24
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = appVersionFromPackageJson
+    buildConfigField("String", "APP_VERSION", "\"$appVersionFromPackageJson\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -61,6 +61,7 @@ service cloud.firestore {
              data.customAlertPowerplay is bool &&
              (!('pinnedMatchId' in data) || (data.pinnedMatchId is string && data.pinnedMatchId.size() <= 128)) &&
              (!('playerUniqueId' in data) || data.playerUniqueId == '' || (isValidId(data.playerUniqueId) && data.playerUniqueId.size() <= 32)) &&
+             (!('followedClubIds' in data) || (data.followedClubIds is list && data.followedClubIds.size() <= 30 && (data.followedClubIds.size() == 0 || data.followedClubIds[0] is string))) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -195,6 +196,35 @@ service cloud.firestore {
              (!('statsSynced' in data) || data.statsSynced is bool) &&
              data.status in ['live', 'upcoming', 'completed', 'abandoned'] &&
              data.resultText is string && data.resultText.size() <= 140 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidClub(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 6 &&
+             data.city is string && data.city.size() <= 60 &&
+             data.homeGround is string && data.homeGround.size() <= 80 &&
+             data.category in ['Community Club', 'Academy', 'Corporate', 'District Association'] &&
+             data.description is string && data.description.size() <= 300 &&
+             data.ownerUserId is string && data.ownerUserId.size() >= 1 && data.ownerUserId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.memberUserIds is list && data.memberUserIds.size() >= 1 && data.memberUserIds.size() <= 50 &&
+             data.memberUserIds[0] is string &&
+             data.status in ['active', 'suspended'] &&
+             data.moderated is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidSupportTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.category in ['General Help', 'Account & ID', 'Scoring & Matches', 'Club & Tournament', 'Billing & Plans', 'Bug Report'] &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 100 &&
+             data.message is string && data.message.size() >= 5 && data.message.size() <= 500 &&
+             data.status in ['open', 'in_review', 'resolved'] &&
+             data.adminReply is string && data.adminReply.size() <= 300 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -389,7 +419,7 @@ service cloud.firestore {
                        incoming().role == 'user' &&
                        (!('suspended' in incoming()) || incoming().suspended == false) &&
                        incoming().keys().hasAll(['userId', 'email', 'fullName', 'role', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'phoneNumber', 'fullName', 'role', 'suspended', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'phoneNumber', 'fullName', 'role', 'suspended', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'followedClubIds', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isValidId(userId) &&
                        (isOwner(userId) || isAdmin()) &&
@@ -411,7 +441,7 @@ service cloud.firestore {
                                getAfter(/databases/$(database)/documents/players/$(incoming().playerUniqueId)).data.ownerUserId == request.auth.uid
                              )
                            ) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'activePlanId', 'favoriteTeams', 'favoritePlayers', 'reminderMatchIds', 'customAlertWickets', 'customAlertMilestones', 'customAlertPowerplay', 'pinnedMatchId', 'playerUniqueId', 'followedClubIds', 'updatedAt'])
                          )
                        );
       allow delete: if isValidId(userId) && isAdmin();
@@ -506,6 +536,63 @@ service cloud.firestore {
                          );
         allow delete: if isValidId(userId) && isValidId(matchId) && (isOwner(userId) || isAdmin());
       }
+    }
+
+    // Public clubs directory (guests & members read; authenticated club owners & admins write)
+    match /clubs/{clubId} {
+      allow get: if isValidId(clubId);
+      allow list: if true;
+      allow create: if isValidId(clubId) &&
+                       isSignedIn() &&
+                       incoming().ownerUserId == request.auth.uid &&
+                       incoming().moderated == false &&
+                       incoming().status == 'active' &&
+                       incoming().keys().hasAll(['name', 'shortCode', 'city', 'homeGround', 'category', 'description', 'ownerUserId', 'ownerName', 'memberUserIds', 'status', 'moderated', 'createdAt']) &&
+                       incoming().keys().hasOnly(['name', 'shortCode', 'city', 'homeGround', 'category', 'description', 'ownerUserId', 'ownerName', 'memberUserIds', 'status', 'moderated', 'createdAt', 'updatedAt']) &&
+                       isValidClub(incoming());
+      allow update: if isValidId(clubId) &&
+                       isSignedIn() &&
+                       incoming().ownerUserId == existing().ownerUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidClub(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().ownerUserId == request.auth.uid &&
+                           existing().status != 'suspended' &&
+                           incoming().moderated == existing().moderated &&
+                           incoming().status == existing().status &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortCode', 'city', 'homeGround', 'category', 'description', 'memberUserIds', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isValidId(clubId) && (
+                       isAdmin() ||
+                       (isSignedIn() && existing().ownerUserId == request.auth.uid)
+                     );
+    }
+
+    // Private per-user support tickets (author and admins read/manage)
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(ticketId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'open' &&
+                       incoming().adminReply == '' &&
+                       incoming().keys().hasAll(['userId', 'userName', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'category', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       isValidSupportTicket(incoming());
+      allow update: if isValidId(ticketId) &&
+                       isAdmin() &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSupportTicket(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isValidId(ticketId) && (
+                       isAdmin() ||
+                       (isSignedIn() && existing().userId == request.auth.uid)
+                     );
     }
   }
 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccessRole
+import com.example.data.model.ClubRecord
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.GlobalFeedStats
 import com.example.data.model.LocalMatchRecord
@@ -20,6 +21,7 @@ import com.example.data.model.SubscriptionHistoryEntry
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.model.SubscriptionStatusKey
 import com.example.data.model.SubscriptionStatusSummary
+import com.example.data.model.SupportTicket
 import com.example.data.model.TeamRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.model.UserAccount
@@ -57,8 +59,10 @@ data class WicketXUserDashboard(
   val publicMatches: List<LocalMatchRecord> = emptyList(),
   val publicTournaments: List<TournamentRecord> = emptyList(),
   val publicTeams: List<TeamRecord> = emptyList(),
+  val publicClubs: List<ClubRecord> = emptyList(),
   val publicPlayers: List<PlayerProfileRecord> = emptyList(),
   val moderationReports: List<ModerationReport> = emptyList(),
+  val supportTickets: List<SupportTicket> = emptyList(),
   val subscriptions: List<UserSubscription> = emptyList(),
   val transactions: List<PaymentTransaction> = emptyList(),
   val history: List<SubscriptionHistoryEntry> = emptyList(),
@@ -87,6 +91,9 @@ data class WicketXUserDashboard(
   fun canManageTeam(team: TeamRecord): Boolean =
     isAdmin || (!isGuest && team.ownerUserId == account.userId)
 
+  fun canManageClub(club: ClubRecord): Boolean =
+    isAdmin || (!isGuest && club.ownerUserId == account.userId)
+
   fun canManageMatch(match: LocalMatchRecord): Boolean =
     isAdmin || (!isGuest && match.userId == account.userId)
 
@@ -98,6 +105,7 @@ data class WicketXUserDashboard(
       publicMatches: List<LocalMatchRecord> = emptyList(),
       publicTournaments: List<TournamentRecord> = emptyList(),
       publicTeams: List<TeamRecord> = emptyList(),
+      publicClubs: List<ClubRecord> = emptyList(),
       publicPlayers: List<PlayerProfileRecord> = emptyList(),
     ): WicketXUserDashboard {
       val freeSpec = SubscriptionCatalog.findPlan(SubscriptionPlanId.FREE)
@@ -119,6 +127,7 @@ data class WicketXUserDashboard(
         publicMatches = publicMatches,
         publicTournaments = publicTournaments,
         publicTeams = publicTeams,
+        publicClubs = publicClubs,
         publicPlayers = publicPlayers,
         statusSummary =
           SubscriptionStatusSummary(
@@ -217,6 +226,7 @@ class WicketXViewModel(
     val matches: List<LocalMatchRecord>,
     val tournaments: List<TournamentRecord>,
     val teams: List<TeamRecord>,
+    val clubs: List<ClubRecord>,
     val players: List<PlayerProfileRecord>,
   )
 
@@ -244,12 +254,14 @@ class WicketXViewModel(
       repository.observePublicMatches(),
       repository.observePublicTournaments(),
       repository.observePublicTeams(),
+      repository.observePublicClubs(),
       repository.observePublicPlayers(),
-    ) { matches, tournaments, teams, players ->
+    ) { matches, tournaments, teams, clubs, players ->
       PublicDirectoryBundle(
         matches = matches,
         tournaments = tournaments,
         teams = teams,
+        clubs = clubs,
         players = players,
       )
     }
@@ -263,6 +275,7 @@ class WicketXViewModel(
             publicMatches = pub.matches,
             publicTournaments = pub.tournaments,
             publicTeams = pub.teams,
+            publicClubs = pub.clubs,
             publicPlayers = pub.players,
           )
         )
@@ -276,8 +289,9 @@ class WicketXViewModel(
           combine(
             repository.observePlayerProfile(uniqueId),
             if (isAdmin) repository.observeModerationReports() else flowOf(emptyList()),
-          ) { profile, reports ->
-            Triple(account, profile, reports)
+            repository.observeUserSupportTickets(uid),
+          ) { profile, reports, tickets ->
+            AccountMetadataTriple(account, profile, reports, tickets)
           }
         }
 
@@ -288,12 +302,12 @@ class WicketXViewModel(
           repository.observeTransactions(uid),
           repository.observeHistory(uid),
           repository.observeOwnedPlayerProfiles(uid),
-        ) { accountTriple, subs, txs, hist, ownedProfiles ->
-          PrivateUserBundle(accountTriple, subs, txs, hist, ownedProfiles)
+        ) { accountMeta, subs, txs, hist, ownedProfiles ->
+          PrivateUserBundle(accountMeta, subs, txs, hist, ownedProfiles)
         }
 
       combine(privateBundlesFlow, publicDirectoryFlow) { priv, pub ->
-        val (account, playerProfile, reports) = priv.accountTriple
+        val (account, playerProfile, reports, tickets) = priv.accountMeta
         val resolvedAccount =
           account ?: UserAccount(
             userId = uid,
@@ -317,8 +331,10 @@ class WicketXViewModel(
             publicMatches = pub.matches,
             publicTournaments = pub.tournaments,
             publicTeams = pub.teams,
+            publicClubs = pub.clubs,
             publicPlayers = pub.players,
             moderationReports = reports,
+            supportTickets = tickets,
             subscriptions = priv.subs,
             transactions = priv.txs,
             history = priv.hist,
@@ -329,8 +345,15 @@ class WicketXViewModel(
       }
     }
 
+  private data class AccountMetadataTriple(
+    val account: UserAccount?,
+    val playerProfile: PlayerProfileRecord?,
+    val reports: List<ModerationReport>,
+    val tickets: List<SupportTicket>,
+  )
+
   private data class PrivateUserBundle(
-    val accountTriple: Triple<UserAccount?, PlayerProfileRecord?, List<ModerationReport>>,
+    val accountMeta: AccountMetadataTriple,
     val subs: List<UserSubscription>,
     val txs: List<PaymentTransaction>,
     val hist: List<SubscriptionHistoryEntry>,
@@ -1023,6 +1046,107 @@ class WicketXViewModel(
   fun deleteLocalMatch(matchId: String) {
     viewModelScope.launch {
       repository.deleteLocalMatch(matchId)
+    }
+  }
+
+  fun deleteTeam(teamId: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.deleteTeam(teamId)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Team removed"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to remove team"
+    }
+  }
+
+  fun registerClub(
+    name: String,
+    shortCode: String,
+    city: String,
+    homeGround: String,
+    category: String,
+    description: String,
+    onRegistered: () -> Unit = {},
+  ) {
+    val dash = (dashboardState.value as? UiState.Success)?.data
+    val ownerName = dash?.account?.fullName?.ifBlank { "Club Admin" } ?: "Club Admin"
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.registerClub(
+          name = name,
+          shortCode = shortCode,
+          city = city,
+          homeGround = homeGround,
+          category = category,
+          description = description,
+          ownerName = ownerName,
+        )
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = {
+          _actionMessage.value = "Club \"$name\" registered!"
+          onRegistered()
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not register club"
+        },
+      )
+    }
+  }
+
+  fun deleteClub(clubId: String) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.deleteClub(clubId)
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Club removed"
+        else res.exceptionOrNull()?.localizedMessage ?: "Failed to remove club"
+    }
+  }
+
+  fun toggleFollowClub(clubId: String, clubName: String = "club") {
+    val current = (dashboardState.value as? UiState.Success)?.data?.account?.followedClubIds ?: emptyList()
+    viewModelScope.launch {
+      val res = repository.toggleFollowClub(clubId, current)
+      if (res.isSuccess) {
+        val added = !current.contains(clubId)
+        _actionMessage.value = if (added) "Following $clubName" else "Unfollowed $clubName"
+      } else {
+        _actionMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Sign in to follow clubs"
+      }
+    }
+  }
+
+  fun submitSupportTicket(
+    category: String,
+    subject: String,
+    message: String,
+    onSubmitted: () -> Unit = {},
+  ) {
+    val dash = (dashboardState.value as? UiState.Success)?.data
+    val userName = dash?.account?.fullName?.ifBlank { "WicketX Member" } ?: "WicketX Member"
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.submitSupportTicket(
+          userName = userName,
+          category = category,
+          subject = subject,
+          message = message,
+        )
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = {
+          _actionMessage.value = "Support request submitted"
+          onSubmitted()
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Could not submit support request"
+        },
+      )
     }
   }
 

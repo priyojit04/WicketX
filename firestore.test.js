@@ -716,3 +716,159 @@ test("Match Status Transitions: supports upcoming -> live -> completed and live 
   assert.strictEqual(liveSnap.size, 0);
 });
 
+test("Clubs (/clubs) & Following (followedClubIds): registration, ownership, and cross-user isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Guest cannot register a club
+  await assertFails(
+    guestDb.collection("clubs").doc("club_guest").set({
+      name: "Guest Club",
+      shortCode: "GC",
+      city: "Delhi",
+      homeGround: "Central Oval",
+      category: "Community Club",
+      description: "Test",
+      ownerUserId: "guest",
+      ownerName: "Guest",
+      memberUserIds: ["guest"],
+      status: "active",
+      moderated: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Alice registers a club
+  await assertSucceeds(
+    aliceDb.collection("clubs").doc("club_alice").set({
+      name: "Bengal Cricket Club",
+      shortCode: "BCC",
+      city: "Kolkata",
+      homeGround: "Maidan Ground",
+      category: "Community Club",
+      description: "Weekend league club",
+      ownerUserId: ALICE_UID,
+      ownerName: "Alice",
+      memberUserIds: [ALICE_UID],
+      status: "active",
+      moderated: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Guest and Bob can read public clubs
+  await assertSucceeds(guestDb.collection("clubs").get());
+  await assertSucceeds(bobDb.collection("clubs").doc("club_alice").get());
+
+  // Bob cannot modify or delete Alice's club
+  await assertFails(
+    bobDb.collection("clubs").doc("club_alice").update({
+      name: "Hijacked Club",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bobDb.collection("clubs").doc("club_alice").delete());
+
+  // Alice can update her own club
+  await assertSucceeds(
+    aliceDb.collection("clubs").doc("club_alice").update({
+      city: "Howrah",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob can follow Alice's club in his own UserAccount.followedClubIds
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      fullName: "Bob",
+      role: "user",
+      activePlanId: "free",
+      favoriteTeams: ["India"],
+      favoritePlayers: [],
+      followedClubIds: [],
+      reminderMatchIds: [],
+      customAlertWickets: false,
+      customAlertMilestones: false,
+      customAlertPowerplay: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      followedClubIds: ["club_alice"],
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Support Tickets (/support_tickets): owner-scoped creation & query, admin resolution, and guest/cross-user block", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+  const verifiedAdminDb = testEnv
+    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const created = new Date(Date.now() - 10000);
+
+  // Guest cannot read or write support tickets
+  await assertFails(guestDb.collection("support_tickets").get());
+  await assertFails(
+    guestDb.collection("support_tickets").doc("t_guest").set({
+      userId: "guest",
+      userName: "Guest",
+      category: "General Help",
+      subject: "Need help",
+      message: "Cannot open profile",
+      status: "open",
+      adminReply: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Alice submits a support ticket
+  await assertSucceeds(
+    aliceDb.collection("support_tickets").doc("t_alice_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      category: "Scoring & Matches",
+      subject: "Question about match export",
+      message: "How do I share my tournament scorecard?",
+      status: "open",
+      adminReply: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Alice can query her own tickets; unfiltered query fails
+  await assertSucceeds(
+    aliceDb.collection("support_tickets").where("userId", "==", ALICE_UID).get()
+  );
+  await assertFails(aliceDb.collection("support_tickets").get());
+
+  // Bob cannot read or delete Alice's ticket
+  await assertFails(bobDb.collection("support_tickets").doc("t_alice_1").get());
+  await assertFails(
+    bobDb.collection("support_tickets").where("userId", "==", ALICE_UID).get()
+  );
+  await assertFails(bobDb.collection("support_tickets").doc("t_alice_1").delete());
+
+  // Admin can resolve Alice's ticket
+  await assertSucceeds(
+    verifiedAdminDb.collection("support_tickets").doc("t_alice_1").update({
+      status: "resolved",
+      adminReply: "You can open Match Centre and tap Share Scorecard.",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+

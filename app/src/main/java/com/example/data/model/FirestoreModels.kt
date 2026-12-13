@@ -31,6 +31,7 @@ data class UserAccount(
   val customAlertPowerplay: Boolean = false,
   val pinnedMatchId: String = "",
   val playerUniqueId: String = "",
+  val followedClubIds: List<String> = emptyList(),
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -121,6 +122,40 @@ data class ModerationReport(
   val reason: String = "",
   val status: String = "open",
   val adminNote: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ClubRecord(
+  @DocumentId val id: String = "",
+  val name: String = "",
+  val shortCode: String = "",
+  val city: String = "",
+  val homeGround: String = "",
+  val category: String = "Community Club",
+  val description: String = "",
+  val ownerUserId: String = "",
+  val ownerName: String = "",
+  val memberUserIds: List<String> = emptyList(),
+  val status: String = "active",
+  val moderated: Boolean = false,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SupportTicket(
+  @DocumentId val id: String = "",
+  val userId: String = "",
+  val userName: String = "",
+  val category: String = "General Help",
+  val subject: String = "",
+  val message: String = "",
+  val status: String = "open",
+  val adminReply: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )

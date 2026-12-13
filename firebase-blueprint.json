@@ -20,6 +20,7 @@
         "customAlertPowerplay": { "type": "boolean" },
         "pinnedMatchId": { "type": "string" },
         "playerUniqueId": { "type": "string" },
+        "followedClubIds": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
       },
@@ -301,6 +302,66 @@
         "resultText",
         "createdAt"
       ]
+    },
+    "ClubRecord": {
+      "title": "ClubRecord",
+      "description": "Publicly readable registered cricket club managed by an authenticated club owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "shortCode": { "type": "string" },
+        "city": { "type": "string" },
+        "homeGround": { "type": "string" },
+        "category": { "type": "string", "enum": ["Community Club", "Academy", "Corporate", "District Association"] },
+        "description": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "memberUserIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "moderated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "name",
+        "shortCode",
+        "city",
+        "homeGround",
+        "category",
+        "description",
+        "ownerUserId",
+        "ownerName",
+        "memberUserIds",
+        "status",
+        "moderated",
+        "createdAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Private support ticket submitted by an authenticated user and readable by the author or admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "category": { "type": "string", "enum": ["General Help", "Account & ID", "Scoring & Matches", "Club & Tournament", "Billing & Plans", "Bug Report"] },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "adminReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "category",
+        "subject",
+        "message",
+        "status",
+        "adminReply",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -343,6 +404,14 @@
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/LocalMatchRecord" },
       "description": "Centralized publicly readable global cricket match feed created and scored by authenticated users."
+    },
+    "/clubs/{clubId}": {
+      "schema": { "$ref": "#/entities/ClubRecord" },
+      "description": "Publicly readable cricket clubs registered and managed by authenticated owners."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Private user support tickets readable by the submitting user and admins."
     }
   }
 }

@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.data.auth.PendingAuthProfile
+import com.example.data.model.ClubRecord
 import com.example.data.model.EntitlementFeature
 import com.example.data.model.LocalMatchRecord
 import com.example.data.model.MatchPlayerSlot
@@ -15,6 +16,7 @@ import com.example.data.model.SubscriptionHistoryEntry
 import com.example.data.model.SubscriptionPlanId
 import com.example.data.model.SubscriptionStatusKey
 import com.example.data.model.SubscriptionStatusSummary
+import com.example.data.model.SupportTicket
 import com.example.data.model.TeamRecord
 import com.example.data.model.TournamentRecord
 import com.example.data.model.UserAccount
@@ -73,6 +75,37 @@ class WicketXRepository(
       }
       .catch { error ->
         logPublicSnapshotError(error, OperationType.LIST, "teams")
+        emit(emptyList())
+      }
+  }
+
+  fun observePublicClubs(): Flow<List<ClubRecord>> {
+    val queryRef =
+      db.collection("clubs")
+        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(ClubRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+      .catch { error ->
+        logPublicSnapshotError(error, OperationType.LIST, "clubs")
+        emit(emptyList())
+      }
+  }
+
+  fun observeUserSupportTickets(uid: String): Flow<List<SupportTicket>> {
+    val queryRef =
+      db.collection("support_tickets")
+        .whereEqualTo("userId", uid)
+        .limit(50)
+    return queryRef.snapshots()
+      .map { snap ->
+        snap.toObjects(SupportTicket::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+          .sortedByDescending { it.createdAt?.seconds ?: 0L }
+      }
+      .catch { error ->
+        logSnapshotError(error, OperationType.LIST, "support_tickets", uid)
         emit(emptyList())
       }
   }
@@ -299,6 +332,7 @@ class WicketXRepository(
               "customAlertPowerplay" to false,
               "pinnedMatchId" to "",
               "playerUniqueId" to newPlayerId,
+              "followedClubIds" to emptyList<String>(),
               "createdAt" to FieldValue.serverTimestamp(),
               "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -1439,6 +1473,150 @@ class WicketXRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteTeam(teamId: String): Result<Unit> {
+    val path = "teams/$teamId"
+    return try {
+      requireUserId()
+      db.collection("teams").document(teamId).delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun registerClub(
+    name: String,
+    shortCode: String,
+    city: String,
+    homeGround: String,
+    category: String,
+    description: String,
+    ownerName: String,
+  ): Result<String> {
+    var path = "clubs/new"
+    return try {
+      val uid = requireUserId()
+      val cleanName = name.trim().take(80)
+      require(cleanName.length >= 2) { "Club name must be at least 2 characters." }
+      val cleanCode =
+        shortCode.trim().uppercase().filter { it.isLetterOrDigit() }
+          .ifEmpty { cleanName.filter { it.isLetterOrDigit() }.uppercase() }
+          .take(6)
+          .let { if (it.length < 2) "CLB" else it }
+      val allowedCategories = listOf("Community Club", "Academy", "Corporate", "District Association")
+      val safeCategory = category.takeIf { it in allowedCategories } ?: "Community Club"
+      val cleanOwner = ownerName.trim().ifEmpty { "Club Admin" }.take(80)
+      val docRef = db.collection("clubs").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "name" to cleanName,
+          "shortCode" to cleanCode,
+          "city" to city.trim().take(60),
+          "homeGround" to homeGround.trim().take(80),
+          "category" to safeCategory,
+          "description" to description.trim().take(300),
+          "ownerUserId" to uid,
+          "ownerName" to cleanOwner,
+          "memberUserIds" to listOf(uid),
+          "status" to "active",
+          "moderated" to false,
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(docRef.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteClub(clubId: String): Result<Unit> {
+    val path = "clubs/$clubId"
+    return try {
+      requireUserId()
+      db.collection("clubs").document(clubId).delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun toggleFollowClub(clubId: String, current: List<String>): Result<Unit> {
+    var docPath = "users/unknown"
+    return try {
+      val uid = requireUserId()
+      docPath = "users/$uid"
+      val next =
+        if (current.contains(clubId)) current.filterNot { it == clubId }
+        else (current + clubId).distinct().take(30)
+      db.collection("users").document(uid)
+        .update(
+          mapOf(
+            "followedClubIds" to next,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun submitSupportTicket(
+    userName: String,
+    category: String,
+    subject: String,
+    message: String,
+  ): Result<String> {
+    var path = "support_tickets/new"
+    return try {
+      val uid = requireUserId()
+      val cleanSubject = subject.trim().take(100)
+      val cleanMessage = message.trim().take(500)
+      require(cleanSubject.length >= 3) { "Subject must be at least 3 characters." }
+      require(cleanMessage.length >= 5) { "Message must be at least 5 characters." }
+      val allowedCategories =
+        listOf("General Help", "Account & ID", "Scoring & Matches", "Club & Tournament", "Billing & Plans", "Bug Report")
+      val safeCategory = category.takeIf { it in allowedCategories } ?: "General Help"
+      val safeUserName = userName.trim().ifEmpty { "WicketX Member" }.take(80)
+      val docRef = db.collection("support_tickets").document()
+      path = docRef.path
+      docRef.set(
+        mapOf(
+          "userId" to uid,
+          "userName" to safeUserName,
+          "category" to safeCategory,
+          "subject" to cleanSubject,
+          "message" to cleanMessage,
+          "status" to "open",
+          "adminReply" to "",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      ).await()
+      Result.success(docRef.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
       Result.failure(e)
     }
   }
