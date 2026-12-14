@@ -37,12 +37,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-const val REGISTERED_DEBUG_SHA1 = "ED:1C:1A:C5:A7:2A:14:90:5E:28:65:E2:63:A4:5A:1C:34:1B:53:02"
+const val REGISTERED_DEBUG_SHA1 = "8F:AB:31:43:9A:83:A4:C1:56:04:76:03:29:3A:1E:80:E9:04:96:90"
 val REGISTERED_SHA1_FINGERPRINTS =
   setOf(
     REGISTERED_DEBUG_SHA1,
     "0D:E4:EE:2F:4F:AB:D4:C7:1B:91:74:74:4B:13:DB:AA:07:A1:DD:72",
-    "8F:AB:31:43:9A:83:A4:C1:56:04:76:03:29:3A:1E:80:E9:04:96:90",
+    "3D:38:D6:4A:CD:8F:EC:1D:75:A6:45:F9:89:DD:E2:DF:15:4B:98:D6",
+    "12:39:C8:BA:63:B0:1D:81:10:9C:5F:55:36:C9:FE:CE:6D:CF:5B:DB",
   )
 
 data class AuthErrorDetail(
@@ -167,7 +168,7 @@ fun classifyGoogleAuthErrorDetail(
       val msg =
         when (firebaseAuthError.errorCode) {
           "ERROR_OPERATION_NOT_ALLOWED" ->
-            "Google Sign-In provider is not enabled in Firebase Authentication for project gen-lang-client-0769228953."
+            "Google Sign-In provider is not enabled in Firebase Authentication for project gen-lang-client-0220854198."
           "ERROR_USER_DISABLED" ->
             "This Google account has been disabled in Firebase Authentication."
           "ERROR_INVALID_CREDENTIAL" ->
@@ -189,11 +190,11 @@ fun classifyGoogleAuthErrorDetail(
       val shaMessage =
         when {
           isSigningMismatch ->
-            "This APK's signing SHA-1 ($installedSha1) is not registered in Firebase Console (project gen-lang-client-0769228953). Add this SHA-1 to Android app com.aistudio.wicketx.k7m9xp in Firebase Console, or install WicketX-debug.apk."
+            "This APK's signing SHA-1 ($installedSha1) is not registered in Firebase Console (project gen-lang-client-0220854198). Add this SHA-1 to Android app com.aistudio.wicketx.k7m9xp in Firebase Console, or install WicketX-debug.apk."
           !installedSha1.isNullOrBlank() ->
-            "Google Sign-In developer configuration mismatch for com.aistudio.wicketx.k7m9xp (installed SHA-1: $installedSha1). Verify the Android OAuth client in Firebase Console (gen-lang-client-0769228953)."
+            "Google Sign-In developer configuration mismatch for com.aistudio.wicketx.k7m9xp (installed SHA-1: $installedSha1). Verify the Android OAuth client in Firebase Console (gen-lang-client-0220854198)."
           else ->
-            "Google Sign-In configuration mismatch (SHA-1). Add your release keystore SHA-1 in Firebase Console (gen-lang-client-0769228953) or install WicketX-debug.apk."
+            "Google Sign-In configuration mismatch (SHA-1). Add your release keystore SHA-1 in Firebase Console (gen-lang-client-0220854198) or install WicketX-debug.apk."
         }
       AuthErrorDetail(
         message = shaMessage,
@@ -205,7 +206,7 @@ fun classifyGoogleAuthErrorDetail(
     apiCode == 16 || lower.contains("reauth failed") || lower.contains("[16]") || lower.contains("16:") -> {
       val reauthMsg =
         if (isSigningMismatch) {
-          "Google Play Services returned Account reauth failed [16] because this APK's signing SHA-1 ($installedSha1) is not registered in Firebase Console (gen-lang-client-0769228953). Add this SHA-1 in Firebase Console or install WicketX-debug.apk."
+          "Google Play Services returned Account reauth failed [16] because this APK's signing SHA-1 ($installedSha1) is not registered in Firebase Console (gen-lang-client-0220854198). Add this SHA-1 in Firebase Console or install WicketX-debug.apk."
         } else {
           "Google Play Services returned Account reauth failed [16]. Refresh your Google account session in Android Settings > Google (or remove & re-add the Google account), then tap Retry."
         }
