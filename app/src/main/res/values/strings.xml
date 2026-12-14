@@ -52,7 +52,7 @@
     <string name="all_series_label">All series</string>
     <string name="latest_news_title">Latest cricket news</string>
     <string name="more_news_label">More news</string>
-    <string name="demo_subscription_banner">DEMO SUBSCRIPTION MODE — No real money is charged.</string>
+    <string name="subscription_security_note">Paid plans are activated only after server-verified Google Play Billing or Razorpay payment confirmation. Unverified client-side activations are disabled.</string>
     <string name="status_active">Your subscription is active.</string>
     <string name="status_expiring_soon">Your subscription is ending soon.</string>
     <string name="status_expired">Your subscription has expired. You are now on the Free Plan.</string>

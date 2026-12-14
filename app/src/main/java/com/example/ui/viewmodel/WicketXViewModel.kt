@@ -145,7 +145,7 @@ data class WicketXUserDashboard(
               EntitlementFeature.entries
                 .filter { it.requiredTierRank == 0 }
                 .map { it.label },
-            demoMode = true,
+            demoMode = false,
             activeSubscriptionDocId = null,
           ),
       )
@@ -710,15 +710,65 @@ class WicketXViewModel(
     }
   }
 
-  fun activateDemoPlan(
+  fun refreshSubscriptionStatus() {
+    if (currentUserId.isNullOrBlank()) return
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res = repository.refreshSubscriptionStatus()
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = { summary ->
+          _actionMessage.value = "Subscription synced: ${summary.planName} (${summary.badge.label})"
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Failed to sync subscription status"
+        },
+      )
+    }
+  }
+
+  fun verifyBackendPayment(
+    planId: SubscriptionPlanId,
+    provider: String,
+    paymentToken: String,
+    orderId: String? = null,
+    signature: String? = null,
+    verificationEndpointUrl: String = "",
+  ) {
+    if (currentUserId.isNullOrBlank()) return
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.verifyBackendPayment(
+          planId = planId,
+          provider = provider,
+          paymentToken = paymentToken,
+          orderId = orderId,
+          signature = signature,
+          verificationEndpointUrl = verificationEndpointUrl,
+        )
+      _isActionBusy.value = false
+      res.fold(
+        onSuccess = { summary ->
+          _actionMessage.value = "Verified ${summary.planName} membership"
+        },
+        onFailure = { e ->
+          _actionMessage.value = e.localizedMessage ?: "Payment verification unavailable"
+        },
+      )
+    }
+  }
+
+  fun adminGrantPlan(
     targetPlanId: SubscriptionPlanId,
-    couponCode: String?,
-    provider: String = "demo",
     customDays: Int? = null,
-    actionOverride: String? = null,
     notesOverride: String? = null,
   ) {
     val dash = (dashboardState.value as? UiState.Success)?.data ?: return
+    if (!dash.isAdmin) {
+      _actionMessage.value = "Administrator privileges required"
+      return
+    }
     val activeSub =
       dash.subscriptions.firstOrNull {
         it.status != "expired" && it.planId != SubscriptionPlanId.FREE.wireId
@@ -726,25 +776,22 @@ class WicketXViewModel(
     viewModelScope.launch {
       _isActionBusy.value = true
       val res =
-        repository.activateDemoPlan(
+        repository.adminGrantSubscription(
           currentPlanId = dash.statusSummary.planId,
           existingActiveSub = activeSub,
           targetPlanId = targetPlanId,
-          couponCode = couponCode,
           idempotencyKey = UUID.randomUUID().toString(),
           customDurationDays = customDays,
-          provider = provider,
-          actionOverride = actionOverride,
           notesOverride = notesOverride,
         )
       _isActionBusy.value = false
       res.fold(
         onSuccess = { tx ->
           _lastReceipt.value = tx
-          _actionMessage.value = "Activated ${targetPlanId.name.lowercase().replace('_', ' ')} (Demo Mode)"
+          _actionMessage.value = "Granted ${SubscriptionCatalog.findPlan(targetPlanId).name}"
         },
         onFailure = { e ->
-          _actionMessage.value = e.localizedMessage ?: "Demo checkout failed"
+          _actionMessage.value = e.localizedMessage ?: "Admin subscription grant failed"
         },
       )
     }
@@ -764,36 +811,12 @@ class WicketXViewModel(
     }
   }
 
-  fun simulateExpiringSoon() {
+  fun revokePaidPlanToFree(isAutoExpiry: Boolean = false) {
     val dash = (dashboardState.value as? UiState.Success)?.data ?: return
-    val subId = dash.statusSummary.activeSubscriptionDocId ?: return
-    val sub = dash.subscriptions.firstOrNull { it.id == subId } ?: return
-    viewModelScope.launch {
-      _isActionBusy.value = true
-      val res = repository.simulateExpiringSoon(sub)
-      _isActionBusy.value = false
-      _actionMessage.value =
-        if (res.isSuccess) "Simulated 4 days remaining (Expiring Soon)"
-        else res.exceptionOrNull()?.localizedMessage ?: "Failed to update expiry"
+    if (!isAutoExpiry && !dash.isAdmin) {
+      _actionMessage.value = "Administrator privileges required"
+      return
     }
-  }
-
-  fun extendDemoSubscription(days: Int) {
-    val dash = (dashboardState.value as? UiState.Success)?.data ?: return
-    val subId = dash.statusSummary.activeSubscriptionDocId ?: return
-    val sub = dash.subscriptions.firstOrNull { it.id == subId } ?: return
-    viewModelScope.launch {
-      _isActionBusy.value = true
-      val res = repository.extendDemoDays(sub, days)
-      _isActionBusy.value = false
-      _actionMessage.value =
-        if (res.isSuccess) "Extended subscription by $days days"
-        else res.exceptionOrNull()?.localizedMessage ?: "Failed to extend subscription"
-    }
-  }
-
-  fun simulateExpiredOrRevoke(isAutoExpiry: Boolean) {
-    val dash = (dashboardState.value as? UiState.Success)?.data ?: return
     val subId = dash.statusSummary.activeSubscriptionDocId ?: return
     val sub = dash.subscriptions.firstOrNull { it.id == subId } ?: return
     viewModelScope.launch {

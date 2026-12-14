@@ -47,14 +47,6 @@ data class SubscriptionPlanSpec(
   val highlights: List<String>,
 )
 
-data class DemoCoupon(
-  val code: String,
-  val description: String,
-  val discountPercent: Int = 0,
-  val flatDiscountInr: Int = 0,
-  val minPlanRank: Int = 1,
-)
-
 data class SubscriptionBadge(
   val label: String,
   val tier: String,
@@ -71,7 +63,7 @@ data class SubscriptionStatusSummary(
   val expiresAtMs: Long,
   val cancelAtPeriodEnd: Boolean,
   val unlockedFeatures: List<String>,
-  val demoMode: Boolean,
+  val demoMode: Boolean = false,
   val activeSubscriptionDocId: String? = null,
 )
 
@@ -80,23 +72,24 @@ object SubscriptionCatalog {
     listOf(
       SubscriptionPlanSpec(
         id = SubscriptionPlanId.FREE,
-        name = "Free Plan",
+        name = "Free",
         priceInr = 0,
-        billingCycleLabel = "Lifetime",
+        billingCycleLabel = "Lifetime (Perpetual)",
         priceDisplay = "₹0 / Lifetime",
         durationDays = null,
         badgeLabel = "FREE MEMBER",
         highlights =
           listOf(
-            "All Live Cricket Scores & Ball-by-ball commentary",
-            "Full match scorecards, schedules & IPL / T20 leagues",
-            "Player & team profiles, points tables & news",
-            "Free Live Score Pin, Team/Tournament Auto-Follow & Match Alerts",
+            "All Live Cricket Scores, ball-by-ball commentary & full match scorecards",
+            "Match schedule, International cricket, IPL & T20 leagues",
+            "Player & team profiles, tournament info, points tables & cricket news",
+            "Basic match statistics, basic cricket analytics & match results history",
+            "Favorite teams & players, live score pinning & standard match notifications",
           ),
       ),
       SubscriptionPlanSpec(
         id = SubscriptionPlanId.PRO_MONTHLY,
-        name = "WicketX Pro (Monthly)",
+        name = "WicketX Pro Monthly",
         priceInr = 11,
         billingCycleLabel = "Monthly (30 days)",
         priceDisplay = "₹11/month",
@@ -105,25 +98,27 @@ object SubscriptionCatalog {
         highlights =
           listOf(
             "Everything in Free + Ad-free experience",
-            "Wagon Wheel, Manhattan, Worm & Momentum Graphs",
-            "Detailed batting & bowling analytics",
-            "Team comparison & advanced match insights",
+            "Advanced Wagon Wheel, Manhattan Chart, Worm Chart & Match Momentum Graphs",
+            "Detailed bowling & batting analytics and advanced player statistics",
+            "Team performance comparison, extended historical stats & advanced match insights",
+            "Custom match notifications & advanced performance trends",
           ),
       ),
       SubscriptionPlanSpec(
         id = SubscriptionPlanId.PRO_YEARLY,
-        name = "WicketX Pro (Yearly)",
+        name = "WicketX Pro Yearly",
         priceInr = 99,
-        billingCycleLabel = "Yearly (12 months total)",
+        billingCycleLabel = "Yearly · 12 months (365 days)",
         priceDisplay = "₹99/year",
         durationDays = 365,
         badgeLabel = "PRO MEMBER",
         highlights =
           listOf(
-            "All WicketX Pro features for 12 full months",
-            "Billed ₹99 total per year (save ₹33 vs monthly)",
-            "Wagon Wheel, Manhattan, Worm & Momentum Graphs",
-            "Extended historical stats & Pro match insights",
+            "All WicketX Pro features for 12 full months (billed ₹99 total — save ₹33 vs monthly)",
+            "Ad-free experience + Wagon Wheel, Manhattan, Worm & Match Momentum Graphs",
+            "Detailed bowling & batting analytics and advanced player statistics",
+            "Team performance comparison, extended historical stats & advanced match insights",
+            "Custom match notifications & advanced performance trends",
           ),
       ),
       SubscriptionPlanSpec(
@@ -136,52 +131,14 @@ object SubscriptionCatalog {
         badgeLabel = "PREMIUM MEMBER",
         highlights =
           listOf(
-            "Everything in Pro + Deep player comparison",
-            "Advanced head-to-head analysis & career insights",
-            "Custom analytics dashboard & exclusive reports",
-            "Priority email support: support.wicketx@gmail.com",
+            "Everything in Pro + Deep player comparison & advanced head-to-head analysis",
+            "Complete historical performance insights & custom analytics dashboard",
+            "Exclusive cricket reports, premium performance analytics & career insights",
+            "Priority customer support (support.wicketx@gmail.com)",
           ),
-      ),
-    )
-
-  val coupons: List<DemoCoupon> =
-    listOf(
-      DemoCoupon(
-        code = "WICKET20",
-        description = "20% off any paid Pro or Premium demo plan",
-        discountPercent = 20,
-        minPlanRank = 1,
-      ),
-      DemoCoupon(
-        code = "PRO50",
-        description = "50% off Pro Monthly or Pro Yearly demo plans",
-        discountPercent = 50,
-        minPlanRank = 1,
-      ),
-      DemoCoupon(
-        code = "FIRST5",
-        description = "₹5 flat demo discount on any paid plan",
-        flatDiscountInr = 5,
-        minPlanRank = 1,
       ),
     )
 
   fun findPlan(id: SubscriptionPlanId): SubscriptionPlanSpec =
     plans.firstOrNull { it.id == id } ?: plans.first()
-
-  fun evaluateCoupon(code: String, plan: SubscriptionPlanSpec): Pair<DemoCoupon?, Int> {
-    if (plan.priceInr <= 0) return null to 0
-    val normalized = code.trim().uppercase()
-    val coupon = coupons.firstOrNull { it.code == normalized } ?: return null to 0
-    if (normalized == "PRO50" && plan.id == SubscriptionPlanId.PREMIUM_YEARLY) {
-      return null to 0
-    }
-    val discount =
-      if (coupon.discountPercent > 0) {
-        (plan.priceInr * coupon.discountPercent) / 100
-      } else {
-        coupon.flatDiscountInr.coerceAtMost(plan.priceInr)
-      }
-    return coupon to discount.coerceAtMost(plan.priceInr)
-  }
 }

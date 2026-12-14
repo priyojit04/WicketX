@@ -28,13 +28,19 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1017,27 +1023,150 @@ class WicketXRepository(
     }
   }
 
-  suspend fun activateDemoPlan(
+  suspend fun refreshSubscriptionStatus(): Result<SubscriptionStatusSummary> {
+    var path = "users/unknown/subscriptions"
+    return try {
+      val uid = requireUserId()
+      val userDocRef = db.collection("users").document(uid)
+      val subsColRef = userDocRef.collection("subscriptions")
+      path = subsColRef.path
+
+      val accountSnap =
+        try {
+          userDocRef.get(Source.SERVER).await()
+        } catch (_: Exception) {
+          userDocRef.get().await()
+        }
+      val subsSnap =
+        try {
+          subsColRef.get(Source.SERVER).await()
+        } catch (_: Exception) {
+          subsColRef.get().await()
+        }
+
+      val account = accountSnap.toObject(UserAccount::class.java)
+      val subscriptions =
+        subsSnap.toObjects(UserSubscription::class.java).sortedByDescending { it.startedAtMs }
+      val nowMs = System.currentTimeMillis()
+
+      subscriptions
+        .filter {
+          it.id.isNotBlank() &&
+            it.status != "expired" &&
+            it.planId != SubscriptionPlanId.FREE.wireId &&
+            it.expiresAtMs in 1L..nowMs
+        }
+        .forEach { expiredSub ->
+          expireOrRevokeToFree(expiredSub, isAutoExpiry = true)
+        }
+
+      val refreshedSubs =
+        if (subscriptions.any { it.status != "expired" && it.planId != SubscriptionPlanId.FREE.wireId && it.expiresAtMs in 1L..nowMs }) {
+          subsColRef.get().await().toObjects(UserSubscription::class.java).sortedByDescending { it.startedAtMs }
+        } else {
+          subscriptions
+        }
+
+      Result.success(resolveStatusSummary(account, refreshedSubs, nowMs))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.LIST, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun verifyBackendPayment(
+    planId: SubscriptionPlanId,
+    provider: String,
+    paymentToken: String,
+    orderId: String? = null,
+    signature: String? = null,
+    idempotencyKey: String = UUID.randomUUID().toString(),
+    verificationEndpointUrl: String = "",
+  ): Result<SubscriptionStatusSummary> {
+    return try {
+      val user =
+        auth.currentUser
+          ?: throw IllegalStateException("Please sign in to verify a subscription payment.")
+      require(planId != SubscriptionPlanId.FREE) { "Free plan does not require payment verification." }
+      require(provider == "google_play" || provider == "razorpay") {
+        "Unsupported payment verification provider: $provider"
+      }
+      require(paymentToken.isNotBlank()) { "Payment token or purchase ID is required." }
+
+      val endpoint = verificationEndpointUrl.trim()
+      if (endpoint.isEmpty()) {
+        return Result.failure(
+          IllegalStateException(
+            "Payment verification server is not configured in this build. Paid plans require server-verified Google Play Billing or Razorpay checkout."
+          )
+        )
+      }
+      require(endpoint.startsWith("https://")) {
+        "Backend payment verification endpoint must use HTTPS."
+      }
+
+      val idToken =
+        user.getIdToken(false).await().token
+          ?: throw IllegalStateException("Unable to retrieve Firebase ID token for payment verification.")
+
+      withContext(Dispatchers.IO) {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 15_000
+          readTimeout = 15_000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+          setRequestProperty("Authorization", "Bearer $idToken")
+        }
+        try {
+          val bodyJson =
+            JSONObject().apply {
+              put("planId", planId.wireId)
+              put("provider", provider)
+              put("paymentToken", paymentToken)
+              put("idempotencyKey", idempotencyKey)
+              if (!orderId.isNullOrBlank()) put("orderId", orderId)
+              if (!signature.isNullOrBlank()) put("signature", signature)
+            }
+          connection.outputStream.use { out ->
+            out.write(bodyJson.toString().toByteArray(Charsets.UTF_8))
+          }
+          val responseCode = connection.responseCode
+          if (responseCode !in 200..299) {
+            val errorBody =
+              connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            throw IllegalStateException(
+              errorBody.ifBlank { "Payment verification failed (HTTP $responseCode)." }
+            )
+          }
+        } finally {
+          connection.disconnect()
+        }
+      }
+
+      refreshSubscriptionStatus()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  suspend fun adminGrantSubscription(
     currentPlanId: SubscriptionPlanId,
     existingActiveSub: UserSubscription?,
     targetPlanId: SubscriptionPlanId,
-    couponCode: String?,
-    idempotencyKey: String,
+    idempotencyKey: String = UUID.randomUUID().toString(),
     customDurationDays: Int? = null,
-    provider: String = "demo",
-    actionOverride: String? = null,
     notesOverride: String? = null,
   ): Result<PaymentTransaction> {
     var path = "users/unknown/subscriptions"
     return try {
       val uid = requireUserId()
-      require(targetPlanId != SubscriptionPlanId.FREE) { "Cannot checkout Free Plan directly." }
+      require(targetPlanId != SubscriptionPlanId.FREE) { "Cannot grant Free plan as a paid subscription." }
       val planSpec = SubscriptionCatalog.findPlan(targetPlanId)
-      val cleanCoupon = couponCode?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
-      val (validCoupon, discountInr) =
-        if (cleanCoupon != null) SubscriptionCatalog.evaluateCoupon(cleanCoupon, planSpec)
-        else null to 0
-      val finalAmount = (planSpec.priceInr - discountInr).coerceAtLeast(0)
 
       val txCol = db.collection("users").document(uid).collection("transactions")
       val dupCheck = txCol.whereEqualTo("idempotencyKey", idempotencyKey).get().await()
@@ -1056,7 +1185,7 @@ class WicketXRepository(
 
       val datePart = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(nowMs))
       val suffix = UUID.randomUUID().toString().take(4).uppercase()
-      val invoiceNumber = "DEMO-INV-$datePart-$suffix"
+      val invoiceNumber = "ADM-INV-$datePart-$suffix"
 
       val batch = db.batch()
       if (existingActiveSub != null && existingActiveSub.id.isNotBlank() && existingActiveSub.status != "expired") {
@@ -1074,16 +1203,15 @@ class WicketXRepository(
         mapOf(
           "userId" to uid,
           "planId" to targetPlanId.wireId,
-          "status" to "demo_active",
-          "provider" to provider,
+          "status" to "active",
+          "provider" to "admin_grant",
           "startedAtMs" to nowMs,
           "expiresAtMs" to expiresMs,
           "cancelAtPeriodEnd" to false,
-          "demoMode" to true,
-          "couponCode" to validCoupon?.code,
+          "demoMode" to false,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
-        ).filterValues { it != null } as Map<String, Any>
+        )
       batch.set(subRef, subPayload)
 
       val txPayload =
@@ -1091,33 +1219,27 @@ class WicketXRepository(
           "userId" to uid,
           "subscriptionId" to subRef.id,
           "planId" to targetPlanId.wireId,
-          "couponCode" to validCoupon?.code,
-          "amountInr" to finalAmount.toLong(),
-          "discountInr" to discountInr.toLong(),
+          "amountInr" to 0L,
+          "discountInr" to 0L,
           "currency" to "INR",
-          "provider" to provider,
+          "provider" to "admin_grant",
           "idempotencyKey" to idempotencyKey,
-          "status" to "demo_success",
+          "status" to "captured",
           "invoiceNumber" to invoiceNumber,
-          "demoMode" to true,
+          "demoMode" to false,
           "createdAt" to FieldValue.serverTimestamp(),
-        ).filterValues { it != null } as Map<String, Any>
+        )
       batch.set(txRef, txPayload)
 
-      val actionName =
-        actionOverride
-          ?: if (currentPlanId != SubscriptionPlanId.FREE) "upgraded" else "activated"
       val noteText =
-        (notesOverride
-          ?: "Demo activation of ${planSpec.name}" +
-            (validCoupon?.let { " with coupon ${it.code}" } ?: "")).take(300)
+        (notesOverride ?: "Admin grant of ${planSpec.name}").take(300)
 
       batch.set(
         histRef,
         mapOf(
           "userId" to uid,
           "subscriptionId" to subRef.id,
-          "action" to actionName,
+          "action" to "admin_granted",
           "fromPlanId" to currentPlanId.wireId,
           "toPlanId" to targetPlanId.wireId,
           "notes" to noteText,
@@ -1141,15 +1263,14 @@ class WicketXRepository(
           userId = uid,
           subscriptionId = subRef.id,
           planId = targetPlanId.wireId,
-          couponCode = validCoupon?.code,
-          amountInr = finalAmount.toLong(),
-          discountInr = discountInr.toLong(),
+          amountInr = 0L,
+          discountInr = 0L,
           currency = "INR",
-          provider = provider,
+          provider = "admin_grant",
           idempotencyKey = idempotencyKey,
-          status = "demo_success",
+          status = "captured",
           invoiceNumber = invoiceNumber,
-          demoMode = true,
+          demoMode = false,
         )
       )
     } catch (e: CancellationException) {
@@ -1200,89 +1321,6 @@ class WicketXRepository(
     }
   }
 
-  suspend fun simulateExpiringSoon(subscription: UserSubscription): Result<Unit> {
-    var path = "users/unknown/subscriptions/${subscription.id}"
-    return try {
-      val uid = requireUserId()
-      require(subscription.id.isNotBlank()) { "Subscription ID missing" }
-      val subRef = db.collection("users").document(uid).collection("subscriptions").document(subscription.id)
-      val histRef = db.collection("users").document(uid).collection("subscription_history").document()
-      path = subRef.path
-      val soonExpiresMs = System.currentTimeMillis() + (4L * 86_400_000L)
-      val batch = db.batch()
-      batch.update(
-        subRef,
-        mapOf(
-          "status" to "demo_active",
-          "cancelAtPeriodEnd" to false,
-          "expiresAtMs" to soonExpiresMs,
-          "updatedAt" to FieldValue.serverTimestamp(),
-        )
-      )
-      batch.set(
-        histRef,
-        mapOf(
-          "userId" to uid,
-          "subscriptionId" to subscription.id,
-          "action" to "admin_extended",
-          "fromPlanId" to subscription.planId,
-          "toPlanId" to subscription.planId,
-          "notes" to "Demo timer adjusted to 4 days remaining to preview expiring soon status.",
-          "createdAt" to FieldValue.serverTimestamp(),
-        )
-      )
-      batch.commit().await()
-      Result.success(Unit)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, path)
-      Result.failure(e)
-    }
-  }
-
-  suspend fun extendDemoDays(subscription: UserSubscription, extraDays: Int): Result<Unit> {
-    var path = "users/unknown/subscriptions/${subscription.id}"
-    return try {
-      val uid = requireUserId()
-      require(subscription.id.isNotBlank()) { "Subscription ID missing" }
-      val subRef = db.collection("users").document(uid).collection("subscriptions").document(subscription.id)
-      val histRef = db.collection("users").document(uid).collection("subscription_history").document()
-      path = subRef.path
-      val baseMs = maxOf(subscription.expiresAtMs, System.currentTimeMillis())
-      val newExpires = baseMs + extraDays.toLong() * 86_400_000L
-      val batch = db.batch()
-      batch.update(
-        subRef,
-        mapOf(
-          "expiresAtMs" to newExpires,
-          "status" to "demo_active",
-          "cancelAtPeriodEnd" to false,
-          "updatedAt" to FieldValue.serverTimestamp(),
-        )
-      )
-      batch.set(
-        histRef,
-        mapOf(
-          "userId" to uid,
-          "subscriptionId" to subscription.id,
-          "action" to "admin_extended",
-          "fromPlanId" to subscription.planId,
-          "toPlanId" to subscription.planId,
-          "notes" to "Demo admin extended subscription by $extraDays days.",
-          "createdAt" to FieldValue.serverTimestamp(),
-        )
-      )
-      batch.commit().await()
-      Result.success(Unit)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, path)
-      Result.failure(e)
-    }
-  }
-
   suspend fun expireOrRevokeToFree(
     subscription: UserSubscription,
     isAutoExpiry: Boolean,
@@ -1319,7 +1357,7 @@ class WicketXRepository(
           "toPlanId" to SubscriptionPlanId.FREE.wireId,
           "notes" to
             if (isAutoExpiry) "Subscription expired and automatically downgraded to Free Plan."
-            else "Demo admin revoked paid subscription back to Free Plan.",
+            else "Administrator revoked paid subscription back to Free Plan.",
           "createdAt" to FieldValue.serverTimestamp(),
         )
       )
@@ -1753,7 +1791,7 @@ class WicketXRepository(
           EntitlementFeature.entries
             .filter { it.requiredTierRank == 0 }
             .map { it.label },
-        demoMode = true,
+        demoMode = false,
         activeSubscriptionDocId = null,
       )
     }

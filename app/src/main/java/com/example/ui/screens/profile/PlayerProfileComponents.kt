@@ -226,7 +226,7 @@ fun PlayerProfileHeaderCard(
     remember(localAvatar, localAvatar.lastModified(), profile?.photoUrl) {
       when {
         localAvatar.exists() && localAvatar.length() > 0L -> localAvatar
-        !profile?.photoUrl.isNullOrBlank() -> profile?.photoUrl
+        !profile?.photoUrl.isNullOrBlank() -> profile.photoUrl
         else -> null
       }
     }

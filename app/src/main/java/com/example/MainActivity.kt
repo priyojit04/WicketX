@@ -135,7 +135,6 @@ import com.example.ui.screens.MatchesTabScreen
 import com.example.ui.screens.MoreMenuOption
 import com.example.ui.screens.MyClubsScreen
 import com.example.ui.screens.MyMatchesScreen
-import com.example.ui.screens.MyProfileScreen
 import com.example.ui.screens.MyTeamsScreen
 import com.example.ui.screens.MyTournamentsScreen
 import com.example.ui.screens.NewsArticleReaderScreen
@@ -1456,12 +1455,16 @@ private fun WicketXMainShell(
 
               is WicketXOverlay.SubscriptionPlans -> {
                 SubscriptionPlansScreen(
-                  currentPlanId = dashboard.statusSummary.planId,
+                  dashboard = dashboard,
                   isBusy = isActionBusy,
                   lastReceipt = lastReceipt,
                   onDismissReceipt = { viewModel.clearReceipt() },
-                  onActivateDemoPlan = { planId, coupon ->
-                    viewModel.activateDemoPlan(targetPlanId = planId, couponCode = coupon)
+                  onRefreshStatus = { viewModel.refreshSubscriptionStatus() },
+                  onCancelSubscription = { viewModel.cancelAtPeriodEnd() },
+                  onAdminGrantPlan = { planId -> viewModel.adminGrantPlan(planId) },
+                  onOpenSupport = {
+                    subscriptionReturnOverlayKey = null
+                    activeOverlay = WicketXOverlay.Support
                   },
                   onBack = {
                     val returnKey = subscriptionReturnOverlayKey

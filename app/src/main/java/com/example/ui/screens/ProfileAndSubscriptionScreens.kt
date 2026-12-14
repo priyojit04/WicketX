@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,10 +38,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsCricket
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -120,9 +125,6 @@ fun ProfileTabScreen(
   onCancelSubscription: () -> Unit,
   onUpdateCustomAlerts: (Boolean, Boolean, Boolean) -> Unit,
   onEditFavoriteTeams: () -> Unit,
-  onSimulateExpiringSoon: () -> Unit,
-  onSimulateExpiryDowngrade: () -> Unit,
-  onAdminExtendDays: (Int) -> Unit,
   onAdminGrantPremium: () -> Unit,
   onAdminRevokeFree: () -> Unit,
   onLookupPlayerById: (String, (Result<PlayerProfileRecord?>) -> Unit) -> Unit = { _, cb -> cb(Result.success(null)) },
@@ -322,23 +324,6 @@ fun ProfileTabScreen(
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Demo mode disclosure
-      item {
-        Surface(
-          color = colors.primaryContainer.copy(alpha = 0.7f),
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.5f)),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            text = stringResource(id = R.string.demo_subscription_banner),
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-          )
-        }
-      }
-
       // User Account Card (Guest vs Authenticated)
       item {
         if (dashboard.isGuest) {
@@ -1179,8 +1164,8 @@ fun ProfileTabScreen(
         }
       }
 
-      // Demo Lifecycle & Admin Test Controls (Authenticated Users)
-      if (!dashboard.isGuest) {
+      // Verified Admin Subscription Controls (Admins Only)
+      if (dashboard.isAdmin) {
         item {
           Card(
             modifier = Modifier.fillMaxWidth(),
@@ -1195,13 +1180,13 @@ fun ProfileTabScreen(
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = colors.neonGreen)
                 Text(
-                  text = "Demo Subscription & Admin Controls",
+                  text = "Admin Subscription Controls",
                   style = MaterialTheme.typography.titleLarge,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
               }
               Text(
-                text = "Test subscription states, manual admin grants, extensions, and expiry auto-downgrade in Demo Mode.",
+                text = "Manage server-verified administrative membership grants and revocations.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
               )
@@ -1210,37 +1195,18 @@ fun ProfileTabScreen(
                 OutlinedButton(
                   onClick = onAdminGrantPremium,
                   enabled = !isBusy,
-                  modifier = Modifier.weight(1f).testTag("demo_admin_grant_premium"),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_grant_premium_button"),
                 ) {
                   Text("Grant Premium", style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedButton(
-                  onClick = { onAdminExtendDays(30) },
-                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                  modifier = Modifier.weight(1f).testTag("demo_admin_extend_30d"),
-                ) {
-                  Text("+30 Days", style = MaterialTheme.typography.labelLarge)
-                }
-              }
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                  onClick = onSimulateExpiringSoon,
-                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                  modifier = Modifier.weight(1f).testTag("demo_sim_expiring_soon"),
-                ) {
-                  Text("Preview 4d Left", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(
-                  onClick = onSimulateExpiryDowngrade,
-                  enabled = !isBusy && summary.planId != SubscriptionPlanId.FREE,
-                  modifier = Modifier.weight(1f).testTag("demo_sim_expire"),
-                ) {
-                  Text("Expire -> Free", style = MaterialTheme.typography.labelLarge)
-                }
-              }
-              if (summary.planId != SubscriptionPlanId.FREE) {
-                TextButton(onClick = onAdminRevokeFree, enabled = !isBusy) {
-                  Text("Demo Admin: Revoke to Free Plan", color = colors.liveDot)
+                if (summary.planId != SubscriptionPlanId.FREE) {
+                  OutlinedButton(
+                    onClick = onAdminRevokeFree,
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_revoke_free_button"),
+                  ) {
+                    Text("Revoke to Free", color = colors.liveDot, style = MaterialTheme.typography.labelLarge)
+                  }
                 }
               }
             }
@@ -1248,11 +1214,11 @@ fun ProfileTabScreen(
         }
       }
 
-      // Demo Invoices & History
+      // Payment History
       if (dashboard.transactions.isNotEmpty()) {
         item {
           Text(
-            text = "Demo Invoices (${dashboard.transactions.size})",
+            text = "Payment History (${dashboard.transactions.size})",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
           )
@@ -1273,7 +1239,7 @@ fun ProfileTabScreen(
                 Column {
                   Text(tx.invoiceNumber, style = WicketXScoreTypography.ScoreSm, color = MaterialTheme.colorScheme.onSurface)
                   Text(
-                    text = "${SubscriptionCatalog.findPlan(SubscriptionPlanId.fromWireId(tx.planId)).name} · ${tx.provider}",
+                    text = "${SubscriptionCatalog.findPlan(SubscriptionPlanId.fromWireId(tx.planId)).name} · ${tx.provider} · ${tx.status}",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                   )
@@ -1320,7 +1286,7 @@ private fun PlayerStatsSummaryGrid(profile: PlayerProfileRecord?) {
     }
     if (!profile?.lastTournamentName.isNullOrBlank()) {
       Text(
-        text = "Last Tournament: ${profile?.lastTournamentName}",
+        text = "Last Tournament: ${profile.lastTournamentName}",
         style = MaterialTheme.typography.labelMedium,
         color = colors.neonGreen,
       )
@@ -1373,40 +1339,76 @@ private fun AlertSwitchRow(
 
 @Composable
 fun SubscriptionPlansScreen(
-  currentPlanId: SubscriptionPlanId,
+  dashboard: WicketXUserDashboard,
   isBusy: Boolean,
   lastReceipt: PaymentTransaction?,
   onDismissReceipt: () -> Unit,
-  onActivateDemoPlan: (SubscriptionPlanId, String?) -> Unit,
+  onRefreshStatus: () -> Unit,
+  onCancelSubscription: () -> Unit,
+  onAdminGrantPlan: (SubscriptionPlanId) -> Unit,
+  onOpenSupport: () -> Unit,
   onBack: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
   val colors = WicketXThemeTokens.colors
+  val summary = dashboard.statusSummary
+  val currentPlanId = summary.planId
   var selectedPlan by remember(currentPlanId) {
     mutableStateOf(
       if (currentPlanId == SubscriptionPlanId.FREE) SubscriptionPlanId.PRO_YEARLY else currentPlanId
     )
   }
-  var couponInput by remember { mutableStateOf("") }
+  var showCancelConfirmDialog by remember { mutableStateOf(false) }
   val selectedSpec: SubscriptionPlanSpec = SubscriptionCatalog.findPlan(selectedPlan)
-  val (validCoupon, discount) = SubscriptionCatalog.evaluateCoupon(couponInput, selectedSpec)
-  val payableAmount = (selectedSpec.priceInr - discount).coerceAtLeast(0)
+
+  if (showCancelConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showCancelConfirmDialog = false },
+      containerColor = colors.surfaceContainer,
+      title = {
+        Text("Cancel Subscription?", color = MaterialTheme.colorScheme.onSurface)
+      },
+      text = {
+        Text(
+          text = "Your ${summary.planName} benefits will remain active until ${formatEpochDate(summary.expiresAtMs)}, after which your account will revert to the Free plan.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.onSurfaceVariant,
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showCancelConfirmDialog = false
+            onCancelSubscription()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = colors.warning, contentColor = colors.onNeonGreen),
+          modifier = Modifier.testTag("confirm_cancel_subscription_button"),
+        ) {
+          Text("Cancel at Period End", fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCancelConfirmDialog = false }) {
+          Text("Keep Plan")
+        }
+      },
+    )
+  }
 
   if (lastReceipt != null) {
     AlertDialog(
       onDismissRequest = onDismissReceipt,
       containerColor = colors.surfaceContainer,
       title = {
-        Text("Demo Activation Confirmed", color = colors.neonGreen)
+        Text("Membership Activated", color = colors.neonGreen)
       },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text("Invoice: ${lastReceipt.invoiceNumber}", style = WicketXScoreTypography.ScoreSm)
           Text("Plan: ${SubscriptionCatalog.findPlan(SubscriptionPlanId.fromWireId(lastReceipt.planId)).name}")
-          Text("Amount Charged: ₹${lastReceipt.amountInr} (Demo Mode — ₹0 real charge)")
-          if (lastReceipt.discountInr > 0) {
-            Text("Coupon Discount: -₹${lastReceipt.discountInr}", color = colors.neonGreen)
-          }
+          Text("Provider: ${lastReceipt.provider}")
+          Text("Status: ${lastReceipt.status}")
+          Text("Amount: ₹${lastReceipt.amountInr}")
         }
       },
       confirmButton = {
@@ -1423,6 +1425,14 @@ fun SubscriptionPlansScreen(
     )
   }
 
+  val statusColor =
+    when (summary.statusKey) {
+      SubscriptionStatusKey.ACTIVE -> colors.neonGreen
+      SubscriptionStatusKey.EXPIRING_SOON, SubscriptionStatusKey.CANCELLED -> colors.warning
+      SubscriptionStatusKey.EXPIRED -> colors.liveDot
+      SubscriptionStatusKey.NONE -> colors.onSurfaceVariant
+    }
+
   Box(
     modifier = Modifier.fillMaxSize(),
     contentAlignment = Alignment.TopCenter,
@@ -1438,13 +1448,14 @@ fun SubscriptionPlansScreen(
           modifier =
             Modifier
               .fillMaxWidth()
+              .statusBarsPadding()
               .padding(horizontal = 12.dp, vertical = 10.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           IconButton(
             onClick = onBack,
-            modifier = Modifier.size(44.dp).testTag("plans_back_button"),
+            modifier = Modifier.size(48.dp).testTag("plans_back_button"),
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -1459,7 +1470,7 @@ fun SubscriptionPlansScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = stringResource(id = R.string.demo_subscription_banner),
+              text = "Compare plans, benefits & server-verified billing",
               style = MaterialTheme.typography.bodySmall,
               color = colors.neonGreen,
             )
@@ -1468,15 +1479,112 @@ fun SubscriptionPlansScreen(
       }
 
       LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().navigationBarsPadding().testTag("subscription_plans_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        items(SubscriptionCatalog.plans) { plan ->
+        // Current Membership Status Card
+        item {
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("subscription_current_status_card"),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shape = MaterialTheme.shapes.large,
+          ) {
+            Column(
+              modifier = Modifier.padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = summary.planName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = summary.priceDisplay,
+                    style = WicketXScoreTypography.ScoreMd,
+                    color = colors.neonGreen,
+                  )
+                }
+                SubscriptionBadgePill(badge = summary.badge)
+              }
+
+              Text(
+                text = summary.statusMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = statusColor,
+                modifier = Modifier.testTag("subscription_status_message"),
+              )
+
+              if (summary.planId != SubscriptionPlanId.FREE) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column {
+                    Text("Started", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text(
+                      text = formatEpochDate(summary.startedAtMs),
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                  }
+                  Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                      text = if (summary.cancelAtPeriodEnd) "Access Ends" else "Expires / Renews",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                    Text(
+                      text = formatEpochDate(summary.expiresAtMs),
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                  }
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                OutlinedButton(
+                  onClick = onRefreshStatus,
+                  enabled = !isBusy && !dashboard.isGuest,
+                  border = BorderStroke(1.dp, colors.neonGreen.copy(alpha = 0.7f)),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_subscription_status_button"),
+                ) {
+                  Icon(Icons.Filled.Refresh, contentDescription = null, tint = colors.neonGreen, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Sync Status", color = colors.neonGreen)
+                }
+                if (summary.planId != SubscriptionPlanId.FREE && !summary.cancelAtPeriodEnd) {
+                  OutlinedButton(
+                    onClick = { showCancelConfirmDialog = true },
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, colors.warning),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_subscription_button"),
+                  ) {
+                    Text("Cancel Plan", color = colors.warning)
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Four Subscription Plans
+        items(SubscriptionCatalog.plans, key = { it.id.wireId }) { plan ->
           val isSelected = selectedPlan == plan.id
           val isCurrent = currentPlanId == plan.id
           Card(
-            onClick = { if (plan.id != SubscriptionPlanId.FREE) selectedPlan = plan.id },
+            onClick = { selectedPlan = plan.id },
             modifier =
               Modifier
                 .fillMaxWidth()
@@ -1503,7 +1611,7 @@ fun SubscriptionPlansScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
                     text = plan.name,
                     style = MaterialTheme.typography.titleLarge,
@@ -1546,62 +1654,169 @@ fun SubscriptionPlansScreen(
           }
         }
 
-        // Demo Checkout Box
+        // Plan Summary & Secure Backend Payment Verification
         item {
           Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("subscription_summary_card"),
             colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
             border = BorderStroke(1.dp, colors.outlineVariant),
             shape = MaterialTheme.shapes.large,
           ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              Text(
-                text = "Demo Checkout Summary",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              OutlinedTextField(
-                value = couponInput,
-                onValueChange = { couponInput = it },
-                label = { Text("Demo Coupon (try WICKET20, PRO50, FIRST5)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("coupon_code_input"),
-              )
-              if (couponInput.isNotBlank()) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = colors.neonGreen)
                 Text(
-                  text =
-                    if (validCoupon != null) "Applied ${validCoupon.code}: ${validCoupon.description}"
-                    else "Coupon not valid for ${selectedSpec.name}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = if (validCoupon != null) colors.neonGreen else colors.warning,
+                  text = "Plan Summary & Payment Verification",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
                 )
+              }
+
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Selected Plan", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(selectedSpec.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+              }
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Billing Cycle", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(selectedSpec.billingCycleLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
               }
               HorizontalDivider(color = colors.outlineVariant)
               Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Plan Subtotal", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                Text("₹${selectedSpec.priceInr}", style = WicketXScoreTypography.ScoreSm, color = MaterialTheme.colorScheme.onSurface)
-              }
-              if (discount > 0) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("Coupon Discount", style = MaterialTheme.typography.bodyMedium, color = colors.neonGreen)
-                  Text("-₹$discount", style = WicketXScoreTypography.ScoreSm, color = colors.neonGreen)
-                }
-              }
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Total (Demo Mode)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text("₹$payableAmount", style = WicketXScoreTypography.ScoreLg, color = colors.neonGreen)
+                Text("Plan Price", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                  text = selectedSpec.priceDisplay,
+                  style = WicketXScoreTypography.ScoreLg,
+                  color = if (selectedSpec.id == SubscriptionPlanId.PREMIUM_YEARLY) colors.premiumGold else colors.neonGreen,
+                )
               }
 
-              Button(
-                onClick = { onActivateDemoPlan(selectedPlan, validCoupon?.code) },
-                enabled = !isBusy && selectedPlan != SubscriptionPlanId.FREE,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_demo_checkout_button"),
+              Surface(
+                color = colors.pitchBlack,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
               ) {
                 Text(
-                  text = "Activate ${selectedSpec.name} (Demo ₹$payableAmount)",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.Bold,
+                  text = stringResource(id = R.string.subscription_security_note),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = colors.onSurfaceVariant,
+                  modifier = Modifier.padding(12.dp),
+                )
+              }
+
+              if (dashboard.isAdmin && selectedPlan != SubscriptionPlanId.FREE) {
+                Button(
+                  onClick = { onAdminGrantPlan(selectedPlan) },
+                  enabled = !isBusy,
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_grant_plan_button"),
+                ) {
+                  Text(
+                    text = "Admin Verified Grant (${selectedSpec.name})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Button(
+                  onClick = onRefreshStatus,
+                  enabled = !isBusy && !dashboard.isGuest,
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.neonGreen, contentColor = colors.onNeonGreen),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("verify_membership_sync_button"),
+                ) {
+                  Text(
+                    text = "Verify & Sync",
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+                OutlinedButton(
+                  onClick = onOpenSupport,
+                  border = BorderStroke(1.dp, colors.outline),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("subscription_contact_support_button"),
+                ) {
+                  Text("Billing Support", color = MaterialTheme.colorScheme.onSurface)
+                }
+              }
+            }
+          }
+        }
+
+        // Preserved Payment History
+        item {
+          Text(
+            text = "Payment History (${dashboard.transactions.size})",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("payment_history_heading"),
+          )
+        }
+        if (dashboard.transactions.isEmpty()) {
+          item {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("payment_history_empty_card"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Text(
+                text = "No payment transactions recorded yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+              )
+            }
+          }
+        } else {
+          items(dashboard.transactions.take(15), key = { it.id.ifBlank { it.invoiceNumber } }) { tx ->
+            val txPlanName = SubscriptionCatalog.findPlan(SubscriptionPlanId.fromWireId(tx.planId)).name
+            val createdMs = tx.createdAt?.toDate()?.time ?: 0L
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("payment_history_item_${tx.invoiceNumber}"),
+              colors = CardDefaults.cardColors(containerColor = colors.pitchBlack),
+              border = BorderStroke(1.dp, colors.outlineVariant),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, tint = colors.neonGreen)
+                  Column {
+                    Text(
+                      text = tx.invoiceNumber.ifBlank { tx.id },
+                      style = WicketXScoreTypography.ScoreSm,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = "$txPlanName · ${tx.provider} · ${tx.status}",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = colors.onSurfaceVariant,
+                    )
+                    if (createdMs > 0L) {
+                      Text(
+                        text = formatEpochDate(createdMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                      )
+                    }
+                  }
+                }
+                Text(
+                  text = "₹${tx.amountInr}",
+                  style = WicketXScoreTypography.ScoreMd,
+                  color = colors.neonGreen,
                 )
               }
             }

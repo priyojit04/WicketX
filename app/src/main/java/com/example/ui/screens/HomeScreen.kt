@@ -396,7 +396,7 @@ fun HomeScreen(
                   )
                 }
                 Text(
-                  text = "Wagon Wheel, Manhattan, Worm & Momentum graphs from ₹11/mo (Demo Mode).",
+                  text = "Wagon Wheel, Manhattan, Worm & Momentum graphs from ₹11/mo or ₹99/yr.",
                   style = MaterialTheme.typography.bodySmall,
                   color = colors.onSurfaceVariant,
                 )

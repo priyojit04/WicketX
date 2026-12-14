@@ -1276,7 +1276,7 @@ fun MatchCentreScreen(
                 ProAnalyticsGateCard(
                   title = "WicketX Pro Analytics Locked",
                   requiredTierLabel = "WicketX Pro (₹11/mo or ₹99/yr)",
-                  description = "Upgrade in Demo Mode to unlock Wagon Wheel, Manhattan Chart, Worm Chart, and Match Momentum Graphs for live fixtures.",
+                  description = "Upgrade to WicketX Pro to unlock Wagon Wheel, Manhattan Chart, Worm Chart, and Match Momentum Graphs for live fixtures.",
                   onUpgradeClick = onOpenUpgrade,
                 )
               }

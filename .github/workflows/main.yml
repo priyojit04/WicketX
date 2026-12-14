@@ -180,5 +180,5 @@ jobs:
             - Version: ${{ steps.resolve_tag.outputs.tag }}
             - Variant: ${{ steps.build_apk.outputs.variant_note }}
             - Google Sign-In Note: Use `WicketX-debug.apk` for instant Google Sign-In/Sign-Up, or add your release SHA-1 in Firebase Console (`gen-lang-client-0769228953`).
-            - Subscription Mode: Demo Mode (no real money charged)
+            - Subscription Mode: Free, Pro & Premium plans (server-verified billing)
           files: release-apks/*.apk
