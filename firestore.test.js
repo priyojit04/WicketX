@@ -423,10 +423,28 @@ test("PlayerProfileRecord (/players/{playerUniqueId}): create, claim unclaimed p
     })
   );
 
-  // Non-owner cannot decrease stats or tamper with displayName
+  // Owner (Alice) can update bio fields (nationality, battingStyle, bowlingStyle, photoUrl, catches) without changing playerUniqueId
+  await assertSucceeds(
+    aliceDb.collection("players").doc("WX-ALICE1").update({
+      nationality: "India",
+      battingStyle: "Right-Hand Bat",
+      bowlingStyle: "Right-Arm Medium",
+      photoUrl: "https://example.com/alice.jpg",
+      catches: 4,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Non-owner cannot decrease stats or tamper with displayName or bio fields
   await assertFails(
     bobDb.collection("players").doc("WX-ALICE1").update({
       totalRuns: 10,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("players").doc("WX-ALICE1").update({
+      nationality: "Mars",
       updatedAt: new Date(Date.now() - 500),
     })
   );

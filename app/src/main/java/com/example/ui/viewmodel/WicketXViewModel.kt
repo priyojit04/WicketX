@@ -848,6 +848,35 @@ class WicketXViewModel(
     }
   }
 
+  fun updateOwnPlayerBio(
+    playerUniqueId: String,
+    displayName: String,
+    roleLabel: String,
+    nationality: String,
+    battingStyle: String,
+    bowlingStyle: String,
+    photoUrl: String,
+  ) {
+    viewModelScope.launch {
+      _isActionBusy.value = true
+      val res =
+        repository.updatePlayerBio(
+          playerUniqueId = playerUniqueId,
+          displayName = displayName,
+          roleLabel = roleLabel,
+          nationality = nationality,
+          battingStyle = battingStyle,
+          bowlingStyle = bowlingStyle,
+          photoUrl = photoUrl,
+          syncAccountName = true,
+        )
+      _isActionBusy.value = false
+      _actionMessage.value =
+        if (res.isSuccess) "Player profile updated"
+        else res.exceptionOrNull()?.localizedMessage ?: "Could not update player profile"
+    }
+  }
+
   fun createLocalClubMatch(
     title: String = "Metro Titans vs Strikers",
     tournamentName: String = "",

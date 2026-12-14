@@ -141,7 +141,6 @@ import com.example.ui.screens.MyTournamentsScreen
 import com.example.ui.screens.NewsArticleReaderScreen
 import com.example.ui.screens.NewsTabScreen
 import com.example.ui.screens.NotificationsDialog
-import com.example.ui.screens.ProfileOverlayScreen
 import com.example.ui.screens.PublicPlayerDetailDialog
 import com.example.ui.screens.RegisterClubScreen
 import com.example.ui.screens.SearchModalScreen
@@ -153,6 +152,8 @@ import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TournamentDetailsScreen
 import com.example.ui.screens.WelcomeAndOnboardingFlow
 import com.example.ui.screens.WicketXMoreMenuSheet
+import com.example.ui.screens.profile.PlayerProfileHub
+import com.example.ui.screens.profile.ProfileDashboardSection
 import com.example.ui.theme.WicketXTheme
 import com.example.ui.theme.WicketXThemeTokens
 import com.example.ui.viewmodel.UiState
@@ -182,7 +183,7 @@ enum class WicketXTab(
 
 sealed interface WicketXOverlay {
   data object AllLiveMatches : WicketXOverlay
-  data class MatchCentre(val matchId: String) : WicketXOverlay
+  data class MatchCentre(val matchId: String, val returnToOverlayKey: String? = null) : WicketXOverlay
   data class TournamentDetails(val tournamentId: String, val returnToOverlayKey: String? = null) : WicketXOverlay
   data class LocalScorer(
     val matchId: String?,
@@ -315,7 +316,7 @@ private val WicketXOverlaySaver: Saver<WicketXOverlay?, Any> =
       when (overlay) {
         null -> emptyList()
         WicketXOverlay.AllLiveMatches -> listOf("all_live_matches")
-        is WicketXOverlay.MatchCentre -> listOf("match_centre", overlay.matchId)
+        is WicketXOverlay.MatchCentre -> listOf("match_centre", overlay.matchId, overlay.returnToOverlayKey.orEmpty())
         is WicketXOverlay.TournamentDetails ->
           listOf("tournament_details", overlay.tournamentId, overlay.returnToOverlayKey.orEmpty())
         is WicketXOverlay.LocalScorer ->
@@ -347,7 +348,11 @@ private val WicketXOverlaySaver: Saver<WicketXOverlay?, Any> =
       val values = saved.filterIsInstance<String>()
       when (values.firstOrNull()) {
         "all_live_matches" -> WicketXOverlay.AllLiveMatches
-        "match_centre" -> values.getOrNull(1)?.let { WicketXOverlay.MatchCentre(it) }
+        "match_centre" -> {
+          val mid = values.getOrNull(1)
+          val returnKey = values.getOrNull(2)?.takeIf { it.isNotBlank() }
+          mid?.let { WicketXOverlay.MatchCentre(it, returnKey) }
+        }
         "tournament_details" -> {
           val tid = values.getOrNull(1)
           val returnKey = values.getOrNull(2)?.takeIf { it.isNotBlank() }
@@ -654,6 +659,9 @@ private fun WicketXMainShell(
   var openClaimPlayerIdRequest by rememberSaveable { mutableStateOf(false) }
   var openCreateTeammateRequest by rememberSaveable { mutableStateOf(false) }
   var openEditNameRequest by rememberSaveable { mutableStateOf(false) }
+  var profileSectionKey by rememberSaveable { mutableStateOf(ProfileDashboardSection.DASHBOARD.routeKey) }
+  var subscriptionReturnOverlayKey by rememberSaveable { mutableStateOf<String?>(null) }
+  var registerClubReturnOverlayKey by rememberSaveable { mutableStateOf<String?>(null) }
 
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -896,6 +904,7 @@ private fun WicketXMainShell(
       }
 
       PendingAuthAction.OpenMyProfile -> {
+        profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
         activeOverlay = WicketXOverlay.MyProfile
       }
 
@@ -1256,6 +1265,29 @@ private fun WicketXMainShell(
               }
 
               is WicketXOverlay.MatchCentre -> {
+                val returnFromMatchCentre: () -> Unit = {
+                  val key = overlay.returnToOverlayKey
+                  activeOverlay =
+                    when (key) {
+                      "profile_matches" -> {
+                        profileSectionKey = ProfileDashboardSection.MATCHES.routeKey
+                        WicketXOverlay.Profile
+                      }
+                      "my_profile_matches" -> {
+                        profileSectionKey = ProfileDashboardSection.MATCHES.routeKey
+                        WicketXOverlay.MyProfile
+                      }
+                      "profile_statistics" -> {
+                        profileSectionKey = ProfileDashboardSection.STATISTICS.routeKey
+                        WicketXOverlay.Profile
+                      }
+                      "my_profile_statistics" -> {
+                        profileSectionKey = ProfileDashboardSection.STATISTICS.routeKey
+                        WicketXOverlay.MyProfile
+                      }
+                      else -> null
+                    }
+                }
                 val targetId = overlay.matchId.removePrefix("local:")
                 val match =
                   dashboard.publicMatches
@@ -1266,7 +1298,7 @@ private fun WicketXMainShell(
                     match = match,
                     dashboard = dashboard,
                     onTogglePin = { id -> triggerPinMatch(id) },
-                    onBack = { activeOverlay = null },
+                    onBack = returnFromMatchCentre,
                     onOpenUpgrade = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
                     onViewTournament = { tournament ->
                       activeOverlay =
@@ -1278,7 +1310,7 @@ private fun WicketXMainShell(
                     pinnedMatchIds = pinnedMatchIds,
                   )
                 } else {
-                  BackHandler { activeOverlay = null }
+                  BackHandler(onBack = returnFromMatchCentre)
                   Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Card(
                       modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
@@ -1300,7 +1332,7 @@ private fun WicketXMainShell(
                           style = MaterialTheme.typography.bodyMedium,
                           color = colors.onSurfaceVariant,
                         )
-                        OutlinedButton(onClick = { activeOverlay = null }) {
+                        OutlinedButton(onClick = returnFromMatchCentre) {
                           Text("Back", color = colors.neonGreen)
                         }
                       }
@@ -1316,6 +1348,14 @@ private fun WicketXMainShell(
                     when {
                       key == "all_live_matches" -> WicketXOverlay.AllLiveMatches
                       key == "my_tournaments" -> WicketXOverlay.MyTournaments
+                      key == "profile_tournament" -> {
+                        profileSectionKey = ProfileDashboardSection.TOURNAMENT.routeKey
+                        WicketXOverlay.Profile
+                      }
+                      key == "my_profile_tournament" -> {
+                        profileSectionKey = ProfileDashboardSection.TOURNAMENT.routeKey
+                        WicketXOverlay.MyProfile
+                      }
                       key != null && key.startsWith("match_centre:") ->
                         WicketXOverlay.MatchCentre(key.removePrefix("match_centre:"))
                       else -> null
@@ -1423,7 +1463,22 @@ private fun WicketXMainShell(
                   onActivateDemoPlan = { planId, coupon ->
                     viewModel.activateDemoPlan(targetPlanId = planId, couponCode = coupon)
                   },
-                  onBack = { activeOverlay = null },
+                  onBack = {
+                    val returnKey = subscriptionReturnOverlayKey
+                    subscriptionReturnOverlayKey = null
+                    activeOverlay =
+                      when (returnKey) {
+                        "profile" -> {
+                          profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
+                          WicketXOverlay.Profile
+                        }
+                        "my_profile" -> {
+                          profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
+                          WicketXOverlay.MyProfile
+                        }
+                        else -> null
+                      }
+                  },
                 )
               }
 
@@ -1455,10 +1510,16 @@ private fun WicketXMainShell(
                 )
               }
 
-              WicketXOverlay.Profile -> {
-                ProfileOverlayScreen(
+              WicketXOverlay.Profile, WicketXOverlay.MyProfile -> {
+                val currentSection =
+                  ProfileDashboardSection.entries.firstOrNull { it.routeKey == profileSectionKey }
+                    ?: ProfileDashboardSection.DASHBOARD
+                val overlayTag = if (overlay == WicketXOverlay.MyProfile) "my_profile" else "profile"
+                PlayerProfileHub(
                   dashboard = dashboard,
                   isBusy = isActionBusy,
+                  currentSection = currentSection,
+                  onSectionChange = { next -> profileSectionKey = next.routeKey },
                   openClaimPlayerIdRequest = openClaimPlayerIdRequest,
                   onConsumeClaimPlayerIdRequest = { openClaimPlayerIdRequest = false },
                   openCreateTeammateRequest = openCreateTeammateRequest,
@@ -1467,11 +1528,42 @@ private fun WicketXMainShell(
                   onConsumeEditNameRequest = { openEditNameRequest = false },
                   onRequestSignIn = { authModalMode = AuthModalMode.SIGN_IN },
                   onRequestCreateAccount = { authModalMode = AuthModalMode.CREATE_ACCOUNT },
-                  onAttemptClaimPlayerId = { requireAuth(PendingAuthAction.ClaimPlayerId) },
-                  onAttemptCreateTeammateId = { requireAuth(PendingAuthAction.CreateTeammatePlayerId) },
-                  onAttemptEditAccountName = { requireAuth(PendingAuthAction.EditAccountName) },
+                  onUpdatePlayerBio = { uniqueId, name, role, nat, bat, bowl, photo ->
+                    viewModel.updateOwnPlayerBio(uniqueId, name, role, nat, bat, bowl, photo)
+                  },
                   onClaimPlayerUniqueId = { rawId -> viewModel.claimPlayerUniqueId(rawId) },
-                  onUpdateAccountName = { name -> viewModel.updateAccountName(name) },
+                  onLookupPlayerById = { rawId, cb -> viewModel.lookupPlayerByUniqueId(rawId, cb) },
+                  onCreateTeammatePlayerId = { name, role -> viewModel.createTeammatePlayerId(name, role) },
+                  onOpenMatchCentre = { matchId ->
+                    val sectionKey =
+                      if (currentSection == ProfileDashboardSection.STATISTICS) "${overlayTag}_statistics"
+                      else "${overlayTag}_matches"
+                    activeOverlay = WicketXOverlay.MatchCentre(matchId, returnToOverlayKey = sectionKey)
+                  },
+                  onCreateTeam = { name, shortCode, city, captain ->
+                    viewModel.createTeam(name, shortCode, city, captain)
+                  },
+                  onDeleteTeam = { teamId -> viewModel.deleteTeam(teamId) },
+                  onCreateTournament = { name, formatTag, venue, summary, maxTeams ->
+                    viewModel.createTournament(name, formatTag, venue, summary, maxTeams)
+                  },
+                  onViewTournament = { tournament ->
+                    activeOverlay =
+                      WicketXOverlay.TournamentDetails(
+                        tournamentId = tournament.id,
+                        returnToOverlayKey = "${overlayTag}_tournament",
+                      )
+                  },
+                  onDeleteTournament = { id -> viewModel.deleteTournament(id) },
+                  onAddClub = {
+                    registerClubReturnOverlayKey = overlayTag
+                    requireAuth(PendingAuthAction.RegisterClub)
+                  },
+                  onDeleteClub = { clubId -> viewModel.deleteClub(clubId) },
+                  onOpenSubscription = {
+                    subscriptionReturnOverlayKey = overlayTag
+                    requireAuth(PendingAuthAction.OpenSubscriptionPlans)
+                  },
                   onAdminModerateTournament = { id, suspend, note ->
                     viewModel.adminModerateTournament(id, suspend, note)
                   },
@@ -1480,48 +1572,15 @@ private fun WicketXMainShell(
                     viewModel.adminResolveReport(id, status, note)
                   },
                   onReplayOnboarding = onReplayOnboarding,
-                  onOpenUpgradePlans = { requireAuth(PendingAuthAction.OpenSubscriptionPlans) },
-                  onCancelSubscription = { viewModel.cancelAtPeriodEnd() },
-                  onUpdateCustomAlerts = { w, m, p -> viewModel.updateCustomAlerts(w, m, p) },
-                  onEditFavoriteTeams = { showTeamsEditor = true },
-                  onSimulateExpiringSoon = { viewModel.simulateExpiringSoon() },
-                  onSimulateExpiryDowngrade = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = true) },
-                  onAdminExtendDays = { days -> viewModel.extendDemoSubscription(days) },
-                  onAdminGrantPremium = {
-                    viewModel.activateDemoPlan(
-                      targetPlanId = SubscriptionPlanId.PREMIUM_YEARLY,
-                      couponCode = null,
-                      provider = "admin_manual",
-                      actionOverride = "admin_granted",
-                      notesOverride = "Demo admin manually granted WicketX Premium (365 days).",
-                    )
+                  onSignOut = {
+                    profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
+                    activeOverlay = null
+                    onSignOut()
                   },
-                  onAdminRevokeFree = { viewModel.simulateExpiredOrRevoke(isAutoExpiry = false) },
-                  onLookupPlayerById = { rawId, cb -> viewModel.lookupPlayerByUniqueId(rawId, cb) },
-                  onCreateTeammatePlayerId = { name, role -> viewModel.createTeammatePlayerId(name, role) },
-                  onUpdatePlayerRole = { uniqueId, role ->
-                    requireAuth(PendingAuthAction.UpdatePlayerRole(uniqueId, role))
+                  onBackToApp = {
+                    profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
+                    activeOverlay = null
                   },
-                  onSignOut = onSignOut,
-                  onBack = { activeOverlay = null },
-                )
-              }
-
-              WicketXOverlay.MyProfile -> {
-                MyProfileScreen(
-                  dashboard = dashboard,
-                  isBusy = isActionBusy,
-                  onUpdateAccountName = { name -> viewModel.updateAccountName(name) },
-                  onClaimPlayerUniqueId = { rawId -> viewModel.claimPlayerUniqueId(rawId) },
-                  onUpdatePlayerRole = { uniqueId, role ->
-                    requireAuth(PendingAuthAction.UpdatePlayerRole(uniqueId, role))
-                  },
-                  onOpenFullProfile = { activeOverlay = WicketXOverlay.Profile },
-                  onOpenMyMatches = { activeOverlay = WicketXOverlay.MyMatches },
-                  onOpenMyTournaments = { activeOverlay = WicketXOverlay.MyTournaments },
-                  onOpenMyTeams = { activeOverlay = WicketXOverlay.MyTeams },
-                  onOpenMyClubs = { activeOverlay = WicketXOverlay.MyClubs },
-                  onBack = { activeOverlay = null },
                 )
               }
 
@@ -1584,6 +1643,22 @@ private fun WicketXMainShell(
               }
 
               WicketXOverlay.RegisterClub -> {
+                val returnFromClub: () -> Unit = {
+                  val returnKey = registerClubReturnOverlayKey
+                  registerClubReturnOverlayKey = null
+                  activeOverlay =
+                    when (returnKey) {
+                      "profile" -> {
+                        profileSectionKey = ProfileDashboardSection.CLUB.routeKey
+                        WicketXOverlay.Profile
+                      }
+                      "my_profile" -> {
+                        profileSectionKey = ProfileDashboardSection.CLUB.routeKey
+                        WicketXOverlay.MyProfile
+                      }
+                      else -> WicketXOverlay.MyClubs
+                    }
+                }
                 RegisterClubScreen(
                   isBusy = isActionBusy,
                   onSubmitClub = { name, code, city, ground, category, description ->
@@ -1594,10 +1669,25 @@ private fun WicketXMainShell(
                       homeGround = ground,
                       category = category,
                       description = description,
-                      onRegistered = { activeOverlay = WicketXOverlay.MyClubs },
+                      onRegistered = returnFromClub,
                     )
                   },
-                  onBack = { activeOverlay = null },
+                  onBack = {
+                    val returnKey = registerClubReturnOverlayKey
+                    registerClubReturnOverlayKey = null
+                    activeOverlay =
+                      when (returnKey) {
+                        "profile" -> {
+                          profileSectionKey = ProfileDashboardSection.CLUB.routeKey
+                          WicketXOverlay.Profile
+                        }
+                        "my_profile" -> {
+                          profileSectionKey = ProfileDashboardSection.CLUB.routeKey
+                          WicketXOverlay.MyProfile
+                        }
+                        else -> null
+                      }
+                  },
                 )
               }
 
@@ -1786,6 +1876,7 @@ private fun WicketXMainShell(
                   },
                   onProfileClick = {
                     showMoreMenu = false
+                    profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
                     activeOverlay = WicketXOverlay.Profile
                   },
                   onSettingsClick = {
@@ -2035,7 +2126,10 @@ private fun WicketXMainShell(
                 MoreMenuOption.MY_PROFILE -> requireAuth(PendingAuthAction.OpenMyProfile)
                 MoreMenuOption.MY_MATCHES -> requireAuth(PendingAuthAction.OpenMyMatches)
                 MoreMenuOption.MY_TOURNAMENTS -> requireAuth(PendingAuthAction.OpenMyTournaments)
-                MoreMenuOption.PROFILE -> activeOverlay = WicketXOverlay.Profile
+                MoreMenuOption.PROFILE -> {
+                  profileSectionKey = ProfileDashboardSection.DASHBOARD.routeKey
+                  activeOverlay = WicketXOverlay.Profile
+                }
                 MoreMenuOption.MY_TEAMS -> requireAuth(PendingAuthAction.OpenMyTeams)
                 MoreMenuOption.MY_CLUBS -> requireAuth(PendingAuthAction.OpenMyClubs)
                 MoreMenuOption.START_MATCH -> requireAuth(PendingAuthAction.OpenLocalScorer(null))

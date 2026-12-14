@@ -362,6 +362,7 @@ class WicketXRepository(
         val validRoles = listOf("Batter", "Bowler", "All-Rounder", "Wicketkeeper")
         val initialRole =
           PendingAuthProfile.preferredRole.takeIf { it in validRoles } ?: "All-Rounder"
+        val initialPhoto = (user.photoUrl?.toString() ?: "").take(512)
         playerDocRef.set(
           mapOf(
             "playerUniqueId" to resolvedPlayerId,
@@ -369,6 +370,11 @@ class WicketXRepository(
             "claimed" to true,
             "displayName" to accountName,
             "roleLabel" to initialRole,
+            "nationality" to "",
+            "battingStyle" to "",
+            "bowlingStyle" to "",
+            "photoUrl" to initialPhoto,
+            "catches" to 0L,
             "matchesPlayed" to 0L,
             "totalRuns" to 0L,
             "totalBalls" to 0L,
@@ -560,6 +566,53 @@ class WicketXRepository(
           )
         )
         .await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updatePlayerBio(
+    playerUniqueId: String,
+    displayName: String,
+    roleLabel: String,
+    nationality: String,
+    battingStyle: String,
+    bowlingStyle: String,
+    photoUrl: String,
+    syncAccountName: Boolean = true,
+  ): Result<Unit> {
+    val normalized = PlayerIdCodec.normalize(playerUniqueId)
+    val path = "players/$normalized"
+    return try {
+      val uid = requireUserId()
+      require(PlayerIdCodec.isValid(normalized)) { "Invalid Player Unique ID." }
+      val cleanName = displayName.trim().take(80)
+      require(cleanName.length >= 2) { "Player name must be at least 2 characters." }
+      val updates =
+        mapOf(
+          "displayName" to cleanName,
+          "roleLabel" to roleLabel.trim().ifEmpty { "All-Rounder" }.take(40),
+          "nationality" to nationality.trim().take(60),
+          "battingStyle" to battingStyle.trim().take(40),
+          "bowlingStyle" to bowlingStyle.trim().take(40),
+          "photoUrl" to photoUrl.trim().take(512),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      db.collection("players").document(normalized).update(updates).await()
+      if (syncAccountName) {
+        db.collection("users").document(uid)
+          .update(
+            mapOf(
+              "fullName" to cleanName,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+          .await()
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e

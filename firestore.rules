@@ -72,6 +72,11 @@ service cloud.firestore {
              (!('claimed' in data) || data.claimed is bool) &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 40 &&
+             (!('nationality' in data) || (data.nationality is string && data.nationality.size() <= 60)) &&
+             (!('battingStyle' in data) || (data.battingStyle is string && data.battingStyle.size() <= 40)) &&
+             (!('bowlingStyle' in data) || (data.bowlingStyle is string && data.bowlingStyle.size() <= 40)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512)) &&
+             (!('catches' in data) || (data.catches is int && data.catches >= 0 && data.catches <= 100000)) &&
              data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 50000 &&
              data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 2000000 &&
              data.totalBalls is int && data.totalBalls >= 0 && data.totalBalls <= 2000000 &&
@@ -243,7 +248,7 @@ service cloud.firestore {
                        incoming().playerUniqueId == playerUniqueId &&
                        incoming().ownerUserId == request.auth.uid &&
                        incoming().keys().hasAll(['playerUniqueId', 'ownerUserId', 'displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'lastTournamentName', 'createdAt']) &&
-                       incoming().keys().hasOnly(['playerUniqueId', 'ownerUserId', 'claimed', 'displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'bowlingBalls', 'runsConceded', 'lastTournamentName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['playerUniqueId', 'ownerUserId', 'claimed', 'displayName', 'roleLabel', 'nationality', 'battingStyle', 'bowlingStyle', 'photoUrl', 'catches', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'bowlingBalls', 'runsConceded', 'lastTournamentName', 'createdAt', 'updatedAt']) &&
                        isValidPlayerProfile(incoming());
       allow update: if isValidId(playerUniqueId) &&
                        isSignedIn() &&
@@ -256,7 +261,7 @@ service cloud.firestore {
                            // Owner updating their own profile
                            existing().ownerUserId == request.auth.uid &&
                            incoming().ownerUserId == existing().ownerUserId &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'roleLabel', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'bowlingBalls', 'runsConceded', 'lastTournamentName', 'claimed', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'roleLabel', 'nationality', 'battingStyle', 'bowlingStyle', 'photoUrl', 'catches', 'matchesPlayed', 'totalRuns', 'totalBalls', 'fours', 'sixes', 'wickets', 'highScore', 'bowlingBalls', 'runsConceded', 'lastTournamentName', 'claimed', 'updatedAt'])
                          ) ||
                          (
                            // Claiming an unclaimed player profile created for a squad player
