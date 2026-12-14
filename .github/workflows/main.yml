@@ -219,7 +219,7 @@ jobs:
             HAS_RELEASE_SECRETS=true
           fi
 
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
 
           format_digest() {
             echo "$1" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//'
@@ -241,6 +241,10 @@ jobs:
               ACTUAL_SHA1=$(awk -F': ' '/^[[:space:]]*SHA1:/{print $2; exit}' /tmp/apk_certs.txt | tr -d '[:space:]')
               ACTUAL_SHA256=$(awk -F': ' '/^[[:space:]]*SHA256:/{print $2; exit}' /tmp/apk_certs.txt | tr -d '[:space:]')
               rm -f /tmp/apk_certs.txt
+            fi
+            if [ -z "$ACTUAL_SHA1" ] || [ -z "$ACTUAL_SHA256" ]; then
+              echo "::error::Failed to verify signing certificate SHA-1 / SHA-256 for ${APK_FILE}!"
+              exit 1
             fi
             echo "${APK_FILE} -> SHA-1: ${ACTUAL_SHA1}"
             echo "${APK_FILE} -> SHA-256: ${ACTUAL_SHA256}"
